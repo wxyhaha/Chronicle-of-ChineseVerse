@@ -1,0 +1,481 @@
+/* ==========================================================================
+   Poetic China · 诗与山河
+   Eastern Ink-Wash Editorial Design System
+   ========================================================================== */
+
+:root {
+  /* Dynamic era palette (overridden inline on root/app wrapper per era) */
+  --pc-bg-top: #f4efe6;
+  --pc-bg-mid: #ece4d6;
+  --pc-bg-bottom: #e2d8c6;
+  --pc-ink: #2c2823;
+  --pc-ink-secondary: #5a5248;
+  --pc-mist: rgba(244, 239, 230, 0.58);
+  --pc-accent: #8f3e32; /* understated cinnabar seal */
+  --pc-text-primary: #211d18;
+  --pc-text-secondary: #4e473e;
+  --pc-text-muted: #766d61;
+
+  /* Derived surface & rule tokens */
+  --pc-surface: rgba(248, 244, 236, 0.52);
+  --pc-surface-strong: rgba(248, 244, 236, 0.82);
+  --pc-hairline: color-mix(in srgb, var(--pc-text-primary) 12%, transparent);
+  --pc-hairline-strong: color-mix(in srgb, var(--pc-text-primary) 24%, transparent);
+  --pc-accent-soft: color-mix(in srgb, var(--pc-accent) 14%, transparent);
+
+  /* Typography */
+  --pc-font-serif: 'Noto Serif SC', 'Songti SC', 'STSong', 'Source Han Serif SC', 'SimSun', Georgia, serif;
+  --pc-font-calligraphy: 'Zhi Mang Xing', 'KaiTi', 'STKaiti', 'Noto Serif SC', serif;
+  --pc-font-latin: 'Cormorant Garamond', 'EB Garamond', 'Palatino Linotype', Georgia, serif;
+
+  /* Type scale */
+  --pc-text-xs: 0.75rem;
+  --pc-text-sm: 0.875rem;
+  --pc-text-base: 1rem;
+  --pc-text-lg: clamp(1.0625rem, 1.3vw, 1.25rem);
+  --pc-text-xl: clamp(1.375rem, 2.2vw, 1.875rem);
+  --pc-text-2xl: clamp(1.85rem, 3.6vw, 2.95rem);
+  --pc-text-3xl: clamp(2.4rem, 5.4vw, 4.4rem);
+
+  /* Spacing rhythm */
+  --pc-space-1: 0.25rem;
+  --pc-space-2: 0.5rem;
+  --pc-space-3: 0.75rem;
+  --pc-space-4: 1rem;
+  --pc-space-5: 1.5rem;
+  --pc-space-6: 2rem;
+  --pc-space-8: 3rem;
+  --pc-space-10: 4rem;
+
+  /* Layout metrics */
+  --pc-header-height: 3.75rem;
+  --pc-footer-height: 4.75rem;
+  --pc-max-width: 72rem;
+  --pc-reading-width: 44rem;
+
+  /* Motion */
+  --pc-ease-ink: cubic-bezier(0.22, 1, 0.36, 1);
+  --pc-ease-soft: cubic-bezier(0.4, 0, 0.2, 1);
+  --pc-dur-fast: 220ms;
+  --pc-dur-base: 520ms;
+  --pc-dur-slow: 1100ms;
+  --pc-dur-theme: 1400ms;
+
+  /* Layers */
+  --pc-z-bg: 0;
+  --pc-z-grain: 5;
+  --pc-z-stage: 10;
+  --pc-z-chrome: 20;
+  --pc-z-overlay: 40;
+}
+
+/* Dark / twilight era token adjustments */
+.theme-dark {
+  --pc-surface: rgba(18, 22, 28, 0.44);
+  --pc-surface-strong: rgba(18, 22, 28, 0.76);
+  --pc-hairline: color-mix(in srgb, var(--pc-text-primary) 16%, transparent);
+  --pc-hairline-strong: color-mix(in srgb, var(--pc-text-primary) 30%, transparent);
+  --pc-accent-soft: color-mix(in srgb, var(--pc-accent) 20%, transparent);
+}
+
+/* ==========================================================================
+   Base Reset & Document Shell
+   ========================================================================== */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  background-color: var(--pc-bg-mid);
+  color: var(--pc-text-primary);
+  font-family: var(--pc-font-serif);
+  font-weight: 400;
+  font-feature-settings: 'palt' 1, 'kern' 1;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+#app {
+  position: relative;
+  width: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  background: linear-gradient(
+    180deg,
+    var(--pc-bg-top) 0%,
+    var(--pc-bg-mid) 52%,
+    var(--pc-bg-bottom) 100%
+  );
+  color: var(--pc-text-primary);
+  transition:
+    color var(--pc-dur-theme) var(--pc-ease-soft),
+    background-color var(--pc-dur-theme) var(--pc-ease-soft);
+}
+
+/* Subtle SVG fractal-noise rice-paper texture */
+#app::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: var(--pc-z-grain);
+  pointer-events: none;
+  opacity: 0.055;
+  mix-blend-mode: multiply;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 240 240' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.78' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-size: 220px 220px;
+}
+
+.theme-dark::before,
+.theme-dark #app::before {
+  opacity: 0.045;
+  mix-blend-mode: screen;
+}
+
+/* Soft radial vignette to preserve editorial focus */
+#app::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: var(--pc-z-grain);
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse 85% 78% at 50% 48%,
+    transparent 52%,
+    color-mix(in srgb, var(--pc-ink) 10%, transparent) 100%
+  );
+}
+
+/* ==========================================================================
+   Typography & Editorial Utilities
+   ========================================================================== */
+
+h1,
+h2,
+h3,
+h4,
+p,
+figure,
+blockquote {
+  margin: 0;
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+}
+
+button:focus-visible,
+[tabindex]:focus-visible,
+a:focus-visible,
+input:focus-visible {
+  outline: 1.5px solid var(--pc-accent);
+  outline-offset: 3px;
+}
+
+.pc-latin {
+  font-family: var(--pc-font-latin);
+  letter-spacing: 0.08em;
+}
+
+.pc-calligraphy {
+  font-family: var(--pc-font-calligraphy);
+  font-weight: 400;
+}
+
+.pc-serif {
+  font-family: var(--pc-font-serif);
+}
+
+.pc-vertical {
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+}
+
+.pc-eyebrow {
+  font-family: var(--pc-font-latin);
+  font-size: var(--pc-text-xs);
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--pc-text-muted);
+}
+
+.pc-rule-x {
+  height: 1px;
+  background: var(--pc-hairline);
+  border: none;
+}
+
+.pc-rule-y {
+  width: 1px;
+  background: var(--pc-hairline);
+}
+
+/* Minimal traditional cinnabar seal stamp */
+.pc-seal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.22em 0.34em;
+  border: 1px solid color-mix(in srgb, var(--pc-accent) 72%, transparent);
+  color: var(--pc-accent);
+  font-family: var(--pc-font-serif);
+  font-size: 0.72rem;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  line-height: 1.15;
+  border-radius: 1px;
+  user-select: none;
+}
+
+/* Editorial flat button (no rounded card bloat) */
+.pc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  padding: 0.48rem 0.9rem;
+  border: 1px solid transparent;
+  color: var(--pc-text-secondary);
+  font-size: var(--pc-text-sm);
+  letter-spacing: 0.08em;
+  border-radius: 1px;
+  transition:
+    color var(--pc-dur-fast) var(--pc-ease-soft),
+    border-color var(--pc-dur-fast) var(--pc-ease-soft),
+    background-color var(--pc-dur-fast) var(--pc-ease-soft),
+    opacity var(--pc-dur-fast) var(--pc-ease-soft);
+}
+
+.pc-btn:hover:not(:disabled) {
+  color: var(--pc-text-primary);
+  border-color: var(--pc-hairline-strong);
+  background-color: var(--pc-accent-soft);
+}
+
+.pc-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.pc-btn-primary {
+  border-color: color-mix(in srgb, var(--pc-accent) 60%, transparent);
+  color: var(--pc-accent);
+  padding: 0.62rem 1.55rem;
+}
+
+.pc-btn-primary:hover:not(:disabled) {
+  background-color: var(--pc-accent);
+  border-color: var(--pc-accent);
+  color: #f7f3eb;
+}
+
+/* Subtle range input styling for audio drawer */
+input[type='range'].pc-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 1px;
+  background: var(--pc-hairline-strong);
+  cursor: pointer;
+}
+
+input[type='range'].pc-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--pc-accent);
+  border: none;
+  transition: transform var(--pc-dur-fast) var(--pc-ease-soft);
+}
+
+input[type='range'].pc-range::-webkit-slider-thumb:hover {
+  transform: scale(1.22);
+}
+
+input[type='range'].pc-range::-moz-range-thumb {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--pc-accent);
+  border: none;
+}
+
+/* Scrollable editorial pane with quiet scrollbar */
+.pc-scroll {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--pc-hairline-strong) transparent;
+}
+
+.pc-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+.pc-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.pc-scroll::-webkit-scrollbar-thumb {
+  background: var(--pc-hairline-strong);
+  border-radius: 2px;
+}
+
+/* Accessible screen-reader only */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Selection tone */
+::selection {
+  background: color-mix(in srgb, var(--pc-accent) 22%, transparent);
+  color: var(--pc-text-primary);
+}
+
+/* ==========================================================================
+   Ink-Wash Transitions & Keyframes
+   ========================================================================== */
+
+@keyframes pc-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes pc-ink-bloom {
+  from {
+    opacity: 0;
+    filter: blur(8px);
+    transform: scale(0.985);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+    transform: scale(1);
+  }
+}
+
+.pc-enter-fade {
+  animation: pc-fade-up var(--pc-dur-slow) var(--pc-ease-ink) both;
+}
+
+.pc-enter-ink {
+  animation: pc-ink-bloom var(--pc-dur-slow) var(--pc-ease-ink) both;
+}
+
+/* Vue transition helpers */
+.ink-fade-enter-active,
+.ink-fade-leave-active {
+  transition:
+    opacity var(--pc-dur-base) var(--pc-ease-ink),
+    transform var(--pc-dur-base) var(--pc-ease-ink),
+    filter var(--pc-dur-base) var(--pc-ease-soft);
+}
+
+.ink-fade-enter-from {
+  opacity: 0;
+  transform: translateY(10px);
+  filter: blur(3px);
+}
+
+.ink-fade-leave-to {
+  opacity: 0;
+  transform: translateY(-8px);
+  filter: blur(3px);
+}
+
+.drawer-fade-enter-active,
+.drawer-fade-leave-active {
+  transition: opacity var(--pc-dur-fast) var(--pc-ease-soft);
+}
+
+.drawer-fade-enter-from,
+.drawer-fade-leave-to {
+  opacity: 0;
+}
+
+/* ==========================================================================
+   Responsive Adjustments
+   ========================================================================== */
+
+@media (max-width: 768px) {
+  :root {
+    --pc-header-height: 3.35rem;
+    --pc-footer-height: 4.5rem;
+    --pc-space-8: 2rem;
+    --pc-space-10: 2.75rem;
+  }
+
+  .pc-btn {
+    padding: 0.42rem 0.7rem;
+    font-size: var(--pc-text-xs);
+  }
+}
+
+@media (max-height: 640px) {
+  :root {
+    --pc-header-height: 3rem;
+    --pc-footer-height: 3.85rem;
+  }
+}
+
+/* ==========================================================================
+   Reduced Motion Support (OS preference + explicit app toggle)
+   ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.reduced-motion,
+.reduced-motion *,
+.reduced-motion *::before,
+.reduced-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
