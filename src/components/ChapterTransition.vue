@@ -47,6 +47,7 @@ const backdropStyle = computed(() => {
         <h2 class="pc-chapter-title">{{ era.name }}</h2>
         <p class="pc-chapter-english">{{ era.englishName }}</p>
         <p class="pc-chapter-epigraph">{{ era.epigraph }}</p>
+        <p v-if="era.eraComparison" class="pc-chapter-comparison">{{ era.eraComparison }}</p>
       </div>
     </div>
   </Transition>
@@ -149,6 +150,20 @@ const backdropStyle = computed(() => {
   letter-spacing: 0.14em;
   line-height: 1.9;
   color: var(--ct-muted, #5c574f);
+}
+
+.pc-chapter-comparison {
+  margin: 1.35rem auto 0;
+  max-width: 30rem;
+  padding-top: 1rem;
+  border-top: 1px solid color-mix(in srgb, var(--ct-accent, #9a3d32) 24%, transparent);
+  font-family: 'Noto Serif SC', 'Songti SC', 'STSong', serif;
+  font-size: clamp(0.82rem, 1.05vw, 0.9rem);
+  font-weight: 300;
+  letter-spacing: 0.08em;
+  line-height: 1.75;
+  color: var(--ct-muted, #5c574f);
+  opacity: 0.78;
 }
 
 /* Normal cinematic veil transition */

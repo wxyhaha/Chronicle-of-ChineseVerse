@@ -79,6 +79,12 @@ export interface EraPalette {
   isDark?: boolean
 }
 
+export interface EraKeyEvent {
+  year: string
+  title: string
+  detail: string
+}
+
 export interface EraDefinition {
   id: EraId
   name: string
@@ -87,6 +93,8 @@ export interface EraDefinition {
   shortLabel: string
   epigraph: string
   summary: string
+  eraComparison?: string
+  keyEvents?: EraKeyEvent[]
   palette: EraPalette
   visualMotif: VisualMotif
   musicPreset: MusicPreset
@@ -138,6 +146,8 @@ export interface HistoricalNode {
   historicalEvent?: string
   atmosphere: string
   narrative: string[]
+  narrativeAudioUrl?: string
+  narrativeTimings?: Array<{ startSec: number; endSec: number }>
   visualMood: string
   visualMotif?: VisualMotif
   backgroundImageUrl?: string

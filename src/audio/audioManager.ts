@@ -7,7 +7,11 @@ import type {
 } from '../types/poetic';
 import { AmbientEngine } from './ambientEngine';
 import { MusicEngine } from './musicEngine';
-import { RecitationEngine, type RecitationCallbacks } from './recitationEngine';
+import {
+  RecitationEngine,
+  type NarrativeCallbacks,
+  type RecitationCallbacks,
+} from './recitationEngine';
 
 /**
  * Unified audio coordinator managing:
@@ -90,6 +94,26 @@ export class AudioManager {
 
   preloadPoemAudio(url?: string): void {
     this.recitation.preloadAudio(url);
+  }
+
+  preloadAudio(url?: string): void {
+    this.recitation.preloadAudio(url);
+  }
+
+  async playNarrative(
+    audioUrl: string,
+    paragraphTimings: Array<{ startSec: number; endSec: number }>,
+    callbacks: NarrativeCallbacks = {},
+  ): Promise<boolean> {
+    await this.unlock();
+    this.applyVolumes();
+    return this.recitation.playNarrative(audioUrl, paragraphTimings, {
+      ...callbacks,
+      onError: (msg) => {
+        this.lastError = msg;
+        callbacks.onError?.(msg);
+      },
+    });
   }
 
   async playPoem(

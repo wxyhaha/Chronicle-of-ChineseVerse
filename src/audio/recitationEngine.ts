@@ -8,6 +8,12 @@ export interface RecitationCallbacks {
   onError?: (message: string) => void;
 }
 
+export interface NarrativeCallbacks {
+  onProgress?: (progress01: number, paragraphIndex: number) => void;
+  onComplete?: () => void;
+  onError?: (msg: string) => void;
+}
+
 type RecitationMode = 'audio' | 'speech' | 'timer';
 
 function estimateLineDurationMs(text: string, rate: number): number {
@@ -39,6 +45,9 @@ export class RecitationEngine {
   // HTMLAudio state
   private audioEl: HTMLAudioElement | null = null;
   private rafId: number | null = null;
+  private isNarrativeActive = false;
+  private narrativeTimings: Array<{ startSec: number; endSec: number }> = [];
+  private narrativeCallbacks: NarrativeCallbacks = {};
   private preloadedUrls: Set<string> = new Set();
   private preloadCache: Map<string, HTMLAudioElement> = new Map();
 
@@ -501,6 +510,166 @@ export class RecitationEngine {
     }, remainingMs);
   }
 
+  /**
+   * Play voiced historical background narration synced across paragraphs.
+   * Stops any active poem recitation or previous narration first so tracks never overlap.
+   * Returns true if audio started cleanly, or false if unavailable/failed.
+   */
+  playNarrative(
+    audioUrl: string,
+    paragraphTimings: Array<{ startSec: number; endSec: number }>,
+    callbacks: NarrativeCallbacks = {},
+  ): Promise<boolean> {
+    this.stop();
+    if (!audioUrl || typeof window === 'undefined') {
+      return Promise.resolve(false);
+    }
+
+    this.poem = null;
+    this.isNarrativeActive = true;
+    this.narrativeTimings = paragraphTimings ?? [];
+    this.narrativeCallbacks = callbacks;
+    this.playing = true;
+    this.paused = false;
+    const gen = ++this.generation;
+
+    return new Promise((resolve) => {
+      const audio = new Audio();
+      audio.preload = 'auto';
+      audio.volume = this.volume;
+      audio.playbackRate = Math.max(0.7, Math.min(1.45, this.rate / 0.85));
+      audio.src = audioUrl;
+
+      let settled = false;
+      const cleanupListeners = () => {
+        audio.removeEventListener('canplay', onCanPlay);
+        audio.removeEventListener('error', onLoadError);
+      };
+
+      const fail = (errMsg?: string) => {
+        if (settled) return;
+        settled = true;
+        cleanupListeners();
+        try {
+          audio.pause();
+          audio.src = '';
+        } catch {
+          // Ignore
+        }
+        if (gen === this.generation) {
+          this.isNarrativeActive = false;
+          this.playing = false;
+          if (errMsg) {
+            this.narrativeCallbacks.onError?.(errMsg);
+          }
+        }
+        resolve(false);
+      };
+
+      const onLoadError = () => fail('Narrative audio failed to load.');
+
+      const onCanPlay = () => {
+        if (settled || gen !== this.generation) {
+          fail();
+          return;
+        }
+        settled = true;
+        cleanupListeners();
+        this.audioEl = audio;
+        this.setMode('audio');
+
+        audio.onended = () => {
+          if (gen !== this.generation) return;
+          this.cancelRaf();
+          const lastIdx = Math.max(0, this.narrativeTimings.length - 1);
+          this.narrativeCallbacks.onProgress?.(1, lastIdx);
+          this.playing = false;
+          this.isNarrativeActive = false;
+          this.narrativeCallbacks.onComplete?.();
+        };
+
+        audio.onerror = () => {
+          if (gen !== this.generation) return;
+          this.cancelRaf();
+          this.cleanupAudioEl();
+          this.playing = false;
+          this.isNarrativeActive = false;
+          this.narrativeCallbacks.onError?.('Narrative audio playback failed.');
+        };
+
+        audio.play().then(() => {
+          if (gen !== this.generation) return;
+          this.startNarrativeSyncLoop(gen);
+          resolve(true);
+        }).catch(() => {
+          if (gen === this.generation) {
+            this.cleanupAudioEl();
+            this.playing = false;
+            this.isNarrativeActive = false;
+          }
+          resolve(false);
+        });
+      };
+
+      audio.addEventListener('canplay', onCanPlay, { once: true });
+      audio.addEventListener('error', onLoadError, { once: true });
+      audio.load();
+    });
+  }
+
+  private startNarrativeSyncLoop(gen: number): void {
+    this.cancelRaf();
+    const tick = () => {
+      if (gen !== this.generation || !this.audioEl || !this.isNarrativeActive) return;
+
+      const t = this.audioEl.currentTime;
+      const timings = this.narrativeTimings;
+      const totalDur = Number.isFinite(this.audioEl.duration) && this.audioEl.duration > 0
+        ? this.audioEl.duration
+        : timings.length
+          ? timings[timings.length - 1].endSec
+          : 1;
+
+      let paragraphIdx = 0;
+      let overallProgress = 0;
+
+      if (timings.length > 0) {
+        const count = timings.length;
+        let found = false;
+        for (let i = 0; i < count; i++) {
+          const seg = timings[i];
+          const dur = Math.max(0.05, seg.endSec - seg.startSec);
+          if (t < seg.startSec) {
+            paragraphIdx = i;
+            overallProgress = i / count;
+            found = true;
+            break;
+          }
+          if (t >= seg.startSec && t < seg.endSec) {
+            paragraphIdx = i;
+            const localProgress = Math.max(0, Math.min(1, (t - seg.startSec) / dur));
+            overallProgress = (i + localProgress) / count;
+            found = true;
+            break;
+          }
+        }
+        if (!found) {
+          paragraphIdx = count - 1;
+          overallProgress = 1;
+        }
+      } else {
+        overallProgress = Math.max(0, Math.min(1, t / Math.max(0.05, totalDur)));
+      }
+
+      this.narrativeCallbacks.onProgress?.(overallProgress, paragraphIdx);
+
+      if (this.playing && !this.paused && this.isNarrativeActive) {
+        this.rafId = window.requestAnimationFrame(tick);
+      }
+    };
+    this.rafId = window.requestAnimationFrame(tick);
+  }
+
   pause(): void {
     if (!this.playing || this.paused) return;
     this.paused = true;
@@ -524,7 +693,16 @@ export class RecitationEngine {
   }
 
   resume(): void {
-    if (!this.poem || !this.paused) return;
+    if (!this.paused) return;
+    if (this.isNarrativeActive && this.audioEl) {
+      this.paused = false;
+      this.playing = true;
+      const gen = this.generation;
+      this.audioEl.play().catch(() => {});
+      this.startNarrativeSyncLoop(gen);
+      return;
+    }
+    if (!this.poem) return;
     this.paused = false;
     this.playing = true;
     const gen = this.generation;
@@ -562,6 +740,8 @@ export class RecitationEngine {
     this.generation++;
     this.playing = false;
     this.paused = false;
+    this.isNarrativeActive = false;
+    this.narrativeCallbacks = {};
     this.currentUtterance = null;
     this.clearTimers();
     this.cancelRaf();

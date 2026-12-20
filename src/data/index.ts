@@ -4,6 +4,7 @@ import { EARLY_NODES } from './nodes/early'
 import { MIDDLE_NODES } from './nodes/middle'
 import { LATE_NODES } from './nodes/late'
 import { RECITATION_MANIFEST } from './recitationManifest'
+import { NARRATIVE_AUDIO_MANIFEST } from './narrativeAudioManifest'
 
 export { ERAS }
 
@@ -55,14 +56,22 @@ const DARK_SCENE_TEXT_TOKENS: Pick<
   isDark: true,
 }
 
+function withBaseUrl(url: string): string {
+  if (/^(https?:)?\/\//i.test(url) || url.startsWith('data:')) return url
+  if (url.startsWith('/')) {
+    return `${import.meta.env.BASE_URL}${url.slice(1)}`
+  }
+  return url
+}
+
 export function getSceneImageUrl(
   node: Pick<HistoricalNode, 'id' | 'eraId' | 'backgroundImageUrl'>
 ): string {
-  return (
+  const url =
     node.backgroundImageUrl ??
     NODE_SCENE_IMAGE_OVERRIDES[node.id] ??
     ERA_SCENE_IMAGES[node.eraId]
-  )
+  return withBaseUrl(url)
 }
 
 function attachRecitationAudio(poem: PoemEntry): PoemEntry {
@@ -71,9 +80,10 @@ function attachRecitationAudio(poem: PoemEntry): PoemEntry {
   const introDurationSec =
     poem.introDurationSec ??
     (entry as { introDurationSec?: number }).introDurationSec
+  const audioUrl = poem.audioUrl ?? entry.audioUrl
   return {
     ...poem,
-    audioUrl: poem.audioUrl ?? entry.audioUrl,
+    audioUrl: audioUrl ? withBaseUrl(audioUrl) : audioUrl,
     ...(introDurationSec !== undefined ? { introDurationSec } : {}),
     lines: poem.lines.map((line, idx) => {
       const timing = entry.timings[idx]
@@ -95,11 +105,23 @@ export const ALL_NODES: HistoricalNode[] = [
   .map((node) => {
     const backgroundImageUrl = getSceneImageUrl(node)
     const poems = node.poems.map(attachRecitationAudio)
+    const narrativeEntry = NARRATIVE_AUDIO_MANIFEST[node.id]
+    const rawNarrativeAudioUrl =
+      node.narrativeAudioUrl ?? narrativeEntry?.audioUrl
+    const narrativeFields = narrativeEntry
+      ? {
+          narrativeAudioUrl: rawNarrativeAudioUrl
+            ? withBaseUrl(rawNarrativeAudioUrl)
+            : rawNarrativeAudioUrl,
+          narrativeTimings: node.narrativeTimings ?? narrativeEntry.timings,
+        }
+      : {}
 
     if (!DARK_SCENE_NODE_IDS.has(node.id)) {
       return {
         ...node,
         backgroundImageUrl,
+        ...narrativeFields,
         poems,
       }
     }
@@ -115,6 +137,7 @@ export const ALL_NODES: HistoricalNode[] = [
     return {
       ...node,
       backgroundImageUrl,
+      ...narrativeFields,
       paletteOverride,
       poems,
     }

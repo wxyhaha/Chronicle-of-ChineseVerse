@@ -13,6 +13,7 @@ const props = withDefaults(
     era: EraDefinition;
     node: HistoricalNode;
     poem: PoemEntry;
+    activePoemIndex?: number;
     phase: PlaybackPhase;
     activeLineIndex: number;
     lineProgress: number;
@@ -22,21 +23,26 @@ const props = withDefaults(
     reducedMotion?: boolean;
     alreadySeenHistory?: boolean;
     verticalPoem?: boolean;
+    narrativeProgress?: number;
   }>(),
   {
+    activePoemIndex: 0,
     paused: false,
     reducedMotion: false,
     alreadySeenHistory: false,
     verticalPoem: false,
+    narrativeProgress: undefined,
   },
 );
 
 const emit = defineEmits<{
   (e: 'select-phase', phase: 'history' | 'poem' | 'insight'): void;
+  (e: 'select-poem', index: number): void;
   (e: 'jump-line', index: number): void;
   (e: 'advance'): void;
   (e: 'narrative-complete'): void;
   (e: 'open-index'): void;
+  (e: 'open-era-overview'): void;
 }>();
 
 const effectiveTab = computed<'history' | 'poem' | 'insight'>(() => {
@@ -241,6 +247,8 @@ function scheduleNextChar() {
     finishNarrativeReveal();
     return;
   }
+  // When voiced narration audio drives progress, do not run the timer.
+  if (props.narrativeProgress !== undefined) return;
   if (props.paused) return;
 
   if (revealedCount.value >= totalNarrativeChars.value) {
@@ -273,6 +281,14 @@ function resetAndStartReveal() {
     return;
   }
 
+  if (props.narrativeProgress !== undefined) {
+    revealedCount.value = Math.round(
+      Math.max(0, Math.min(1, props.narrativeProgress)) * totalNarrativeChars.value,
+    );
+    isNarrativeComplete.value = props.narrativeProgress >= 1;
+    return;
+  }
+
   revealedCount.value = 0;
   isNarrativeComplete.value = false;
   scheduleNextChar();
@@ -282,6 +298,29 @@ function handleRevealAllClick() {
   if (isNarrativeComplete.value) return;
   finishNarrativeReveal();
 }
+
+watch(
+  () => props.narrativeProgress,
+  (prog) => {
+    if (effectiveTab.value !== 'history') return;
+    if (props.alreadySeenHistory || props.reducedMotion) return;
+    if (prog === undefined) {
+      if (!isNarrativeComplete.value && !props.paused) {
+        scheduleNextChar();
+      }
+      return;
+    }
+    clearRevealTimer();
+    const clamped = Math.max(0, Math.min(1, prog));
+    revealedCount.value = Math.max(
+      revealedCount.value,
+      Math.round(clamped * totalNarrativeChars.value),
+    );
+    if (clamped >= 1 && !isNarrativeComplete.value) {
+      isNarrativeComplete.value = true;
+    }
+  },
+);
 
 watch(
   () => [props.node.id, effectiveTab.value] as const,
@@ -334,7 +373,16 @@ onBeforeUnmount(() => {
     <!-- Top metadata hairline strip -->
     <header class="stage-meta">
       <div class="meta-left">
-        <span class="meta-era">{{ era.name }}</span>
+        <button
+          type="button"
+          class="meta-era-btn"
+          title="本朝脉络与大事记"
+          aria-label="查看本朝脉络与大事记"
+          @click="emit('open-era-overview')"
+        >
+          <span class="meta-era-dot" aria-hidden="true" />
+          <span class="meta-era">{{ era.name }}</span>
+        </button>
         <span class="meta-sep" aria-hidden="true">·</span>
         <span class="meta-year">{{ node.yearRange }}</span>
         <span class="meta-sep meta-hide-sm" aria-hidden="true">·</span>
@@ -461,6 +509,23 @@ onBeforeUnmount(() => {
             class="poem-header"
             :class="{ 'is-spoken-intro': isSpokenIntro }"
           >
+            <nav
+              v-if="node.poems.length > 1"
+              class="poem-switcher"
+              aria-label="本章篇目切换"
+            >
+              <button
+                v-for="(p, pIdx) in node.poems"
+                :key="p.id"
+                type="button"
+                class="poem-switch-btn"
+                :class="{ active: pIdx === activePoemIndex }"
+                @click="emit('select-poem', pIdx)"
+              >
+                《{{ p.title }}》
+              </button>
+            </nav>
+
             <div class="poem-title-row">
               <h2 class="poem-title">{{ poem.title }}</h2>
               <span class="seal-mark seal-inline" aria-hidden="true">诗</span>
@@ -602,6 +667,23 @@ onBeforeUnmount(() => {
             <span class="event-tag">《{{ poem.title }}》 · {{ poem.author }}</span>
           </div>
 
+          <nav
+            v-if="node.poems.length > 1"
+            class="poem-switcher poem-switcher-left"
+            aria-label="本章篇目切换"
+          >
+            <button
+              v-for="(p, pIdx) in node.poems"
+              :key="p.id"
+              type="button"
+              class="poem-switch-btn"
+              :class="{ active: pIdx === activePoemIndex }"
+              @click="emit('select-poem', pIdx)"
+            >
+              《{{ p.title }}》
+            </button>
+          </nav>
+
           <h2 class="insight-heading">山河与诗心</h2>
 
           <div class="insight-grid">
@@ -672,10 +754,82 @@ onBeforeUnmount(() => {
   text-overflow: ellipsis;
 }
 
+.meta-era-btn {
+  appearance: none;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid transparent;
+  padding: 0.08rem 0.1rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  cursor: pointer;
+  transition: border-color 0.25s ease, color 0.25s ease;
+}
+
+.meta-era-btn:hover {
+  border-bottom-color: color-mix(in srgb, var(--pc-accent, #9a3b2e) 65%, transparent);
+}
+
+.meta-era-btn:focus-visible {
+  outline: 1px solid var(--pc-accent, #9a3b2e);
+  outline-offset: 3px;
+}
+
+.meta-era-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--pc-accent, #9a3b2e);
+  opacity: 0.78;
+}
+
 .meta-era {
   font-family: var(--pc-font-serif, 'Noto Serif SC', 'Songti SC', serif);
   font-weight: 500;
   color: var(--pc-text-primary, #1f1c18);
+}
+
+.poem-switcher {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem 1.1rem;
+  margin-bottom: 0.95rem;
+}
+
+.poem-switcher-left {
+  justify-content: flex-start;
+  margin-bottom: 0.85rem;
+}
+
+.poem-switch-btn {
+  appearance: none;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid transparent;
+  padding: 0.16rem 0.1rem;
+  font-family: var(--pc-font-serif, 'Noto Serif SC', 'Songti SC', serif);
+  font-size: 0.78rem;
+  letter-spacing: 0.1em;
+  color: var(--pc-text-muted, #6f685d);
+  cursor: pointer;
+  transition: color 0.22s ease, border-color 0.22s ease;
+}
+
+.poem-switch-btn:hover {
+  color: var(--pc-text-primary, #1f1c18);
+}
+
+.poem-switch-btn.active {
+  color: var(--pc-accent, #9a3b2e);
+  border-bottom-color: var(--pc-accent, #9a3b2e);
+}
+
+.poem-switch-btn:focus-visible {
+  outline: 1px solid var(--pc-accent, #9a3b2e);
+  outline-offset: 3px;
 }
 
 .meta-year {
