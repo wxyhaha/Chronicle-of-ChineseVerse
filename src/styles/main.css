@@ -24,7 +24,7 @@
   --pc-accent-soft: color-mix(in srgb, var(--pc-accent) 14%, transparent);
 
   /* Typography */
-  --pc-font-serif: 'Noto Serif SC', 'Songti SC', 'STSong', 'Source Han Serif SC', 'SimSun', Georgia, serif;
+  --pc-font-serif: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'STSong', 'SimSun', 'FangSong', serif;
   --pc-font-calligraphy: 'Zhi Mang Xing', 'KaiTi', 'STKaiti', 'Noto Serif SC', serif;
   --pc-font-latin: 'Cormorant Garamond', 'EB Garamond', 'Palatino Linotype', Georgia, serif;
 

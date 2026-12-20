@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { EraDefinition, EraId, HistoricalNode } from '../types/poetic';
 
 const props = defineProps<{
@@ -20,6 +20,19 @@ interface EraSegment {
   isActive: boolean;
 }
 
+const trackRef = ref<HTMLElement | null>(null);
+const dotRefs = new Map<number, HTMLElement>();
+const progressPx = ref<number | null>(null);
+let resizeObserver: ResizeObserver | null = null;
+
+function setDotRef(globalIndex: number, el: unknown) {
+  if (el instanceof HTMLElement) {
+    dotRefs.set(globalIndex, el);
+  } else {
+    dotRefs.delete(globalIndex);
+  }
+}
+
 const segments = computed<EraSegment[]>(() => {
   return props.eras.map((era) => {
     const items = props.nodes
@@ -33,22 +46,69 @@ const segments = computed<EraSegment[]>(() => {
   });
 });
 
-const overallProgress = computed(() => {
+const fallbackProgressPct = computed(() => {
   if (props.nodes.length <= 1) return 100;
   return (props.activeNodeIndex / (props.nodes.length - 1)) * 100;
+});
+
+const progressStyle = computed(() => {
+  if (progressPx.value !== null) {
+    return { width: `${progressPx.value}px` };
+  }
+  return { width: `${fallbackProgressPct.value}%` };
+});
+
+function measureProgressLine() {
+  const track = trackRef.value;
+  const dot = dotRefs.get(props.activeNodeIndex);
+  if (!track || !dot) return;
+
+  const trackRect = track.getBoundingClientRect();
+  const dotRect = dot.getBoundingClientRect();
+  if (trackRect.width <= 0) return;
+
+  const centerX = dotRect.left + dotRect.width / 2 - trackRect.left;
+  progressPx.value = Math.max(0, Math.min(trackRect.width, centerX));
+}
+
+function handleDotClick(globalIndex: number, e: MouseEvent) {
+  (e.currentTarget as HTMLElement | null)?.blur();
+  emit('select-node', globalIndex);
+}
+
+watch(
+  () => [props.activeNodeIndex, props.nodes.length],
+  async () => {
+    await nextTick();
+    measureProgressLine();
+  },
+);
+
+onMounted(() => {
+  nextTick(() => measureProgressLine());
+  if (trackRef.value && typeof ResizeObserver !== 'undefined') {
+    resizeObserver = new ResizeObserver(() => {
+      measureProgressLine();
+    });
+    resizeObserver.observe(trackRef.value);
+  }
+  window.addEventListener('resize', measureProgressLine, { passive: true });
+});
+
+onBeforeUnmount(() => {
+  resizeObserver?.disconnect();
+  resizeObserver = null;
+  window.removeEventListener('resize', measureProgressLine);
 });
 </script>
 
 <template>
   <nav class="timeline-bar" aria-label="历史时间轴">
     <div class="timeline-scroll">
-      <div class="timeline-track">
-        <!-- Base hairline & active progress line -->
+      <div ref="trackRef" class="timeline-track">
+        <!-- Base hairline & pixel-exact active progress line -->
         <div class="track-line" aria-hidden="true">
-          <div
-            class="track-progress"
-            :style="{ width: `${overallProgress}%` }"
-          />
+          <div class="track-progress" :style="progressStyle" />
         </div>
 
         <!-- 9 Era segments -->
@@ -63,6 +123,7 @@ const overallProgress = computed(() => {
               <button
                 v-for="item in seg.items"
                 :key="item.node.id"
+                :ref="(el) => setDotRef(item.globalIndex, el)"
                 type="button"
                 class="node-dot"
                 :class="{
@@ -71,7 +132,7 @@ const overallProgress = computed(() => {
                 }"
                 :aria-label="`${seg.era.name}：${item.node.title}（${item.node.yearRange}）`"
                 :aria-current="item.globalIndex === activeNodeIndex ? 'step' : undefined"
-                @click="emit('select-node', item.globalIndex)"
+                @click="handleDotClick(item.globalIndex, $event)"
               >
                 <span class="dot-core" aria-hidden="true" />
                 <span class="node-tooltip" role="tooltip">
@@ -99,12 +160,12 @@ const overallProgress = computed(() => {
 <style scoped>
 .timeline-bar {
   width: 100%;
-  padding: 0 clamp(1.25rem, 4.5vw, 4rem);
+  padding: 0 clamp(1rem, 3.8vw, 3.5rem);
 }
 
 .timeline-scroll {
   width: 100%;
-  overflow-x: auto;
+  overflow-x: visible;
   overflow-y: visible;
   scrollbar-width: none;
   padding-top: 2.3rem;
@@ -117,8 +178,7 @@ const overallProgress = computed(() => {
 
 .timeline-track {
   position: relative;
-  min-width: 100%;
-  width: max-content;
+  width: 100%;
   display: flex;
   flex-direction: column;
 }
@@ -136,13 +196,13 @@ const overallProgress = computed(() => {
 .track-progress {
   height: 100%;
   background: color-mix(in srgb, var(--pc-accent, #9a3b2e) 76%, transparent);
-  transition: width 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: width 0.55s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .era-segments {
   display: grid;
-  grid-template-columns: repeat(9, minmax(3.9rem, 1fr));
-  gap: 0.4rem;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  gap: 0.25rem;
   width: 100%;
 }
 
@@ -151,13 +211,14 @@ const overallProgress = computed(() => {
   flex-direction: column;
   align-items: center;
   gap: 0.32rem;
+  min-width: 0;
 }
 
 .node-dots {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 0.5rem;
+  gap: clamp(0.28rem, 0.65vw, 0.52rem);
   height: 0.9rem;
   position: relative;
   z-index: 2;
@@ -168,8 +229,8 @@ const overallProgress = computed(() => {
   appearance: none;
   background: transparent;
   border: none;
-  padding: 0.25rem;
-  margin: -0.25rem;
+  padding: 0.24rem;
+  margin: -0.24rem;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -207,7 +268,7 @@ const overallProgress = computed(() => {
   outline-offset: 2px;
 }
 
-/* Crisp floating tooltip */
+/* Crisp floating tooltip (hover or keyboard focus-visible only) */
 .node-tooltip {
   position: absolute;
   bottom: calc(100% + 0.55rem);
@@ -221,7 +282,7 @@ const overallProgress = computed(() => {
   white-space: nowrap;
   pointer-events: none;
   opacity: 0;
-  background: color-mix(in srgb, var(--pc-bg-mid, #eae4d8) 92%, transparent);
+  background: color-mix(in srgb, var(--pc-bg-mid, #eae4d8) 94%, transparent);
   border: 1px solid color-mix(in srgb, var(--pc-text-primary, #1f1c18) 18%, transparent);
   color: var(--pc-text-primary, #1f1c18);
   transition: opacity 0.2s ease, transform 0.2s ease;
@@ -251,10 +312,10 @@ const overallProgress = computed(() => {
   appearance: none;
   background: transparent;
   border: none;
-  padding: 0.05rem 0.2rem;
+  padding: 0.05rem 0.15rem;
   font-family: var(--pc-font-serif, 'Noto Serif SC', 'Songti SC', serif);
-  font-size: 0.72rem;
-  letter-spacing: 0.1em;
+  font-size: clamp(0.66rem, 0.9vw, 0.74rem);
+  letter-spacing: 0.08em;
   color: var(--pc-text-muted, #6f685d);
   cursor: pointer;
   white-space: nowrap;
@@ -270,17 +331,22 @@ const overallProgress = computed(() => {
   color: var(--pc-text-primary, #1f1c18);
 }
 
-@media (max-width: 768px) {
+@media (max-width: 639px) {
+  .timeline-scroll {
+    overflow-x: auto;
+  }
+
+  .timeline-track {
+    min-width: 100%;
+    width: max-content;
+  }
+
   .era-segments {
-    grid-template-columns: repeat(9, minmax(3.4rem, 1fr));
+    grid-template-columns: repeat(9, minmax(3.5rem, 1fr));
   }
 
   .node-tooltip {
     display: none;
-  }
-
-  .era-label {
-    font-size: 0.68rem;
   }
 }
 </style>

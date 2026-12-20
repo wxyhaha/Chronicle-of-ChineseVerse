@@ -55,6 +55,45 @@ let lastWaterFrameMs = 0
 let waterTimeSec = 0
 let currentRippleScale = 0
 let imageRequestId = 0
+let activeNaturalWidth = 0
+let activeNaturalHeight = 0
+
+const waterMaskStops = ref({ p0: 60, p1: 72, p2: 85 })
+
+const waterMaskStyle = computed(() => {
+  const { p0, p1, p2 } = waterMaskStops.value
+  const grad = `linear-gradient(to bottom, transparent 0%, transparent ${p0.toFixed(1)}%, rgba(0, 0, 0, 0.65) ${p1.toFixed(1)}%, black ${p2.toFixed(1)}%, black 100%)`
+  return {
+    maskImage: grad,
+    WebkitMaskImage: grad,
+  }
+})
+
+function updateImageBounds(containerW?: number, containerH?: number) {
+  const vw = containerW ?? containerRef.value?.clientWidth ?? window.innerWidth
+  const vh = containerH ?? containerRef.value?.clientHeight ?? window.innerHeight
+  if (!activeNaturalWidth || !activeNaturalHeight || !vw || !vh) {
+    renderer?.setImageBounds(null)
+    waterMaskStops.value = { p0: 60, p1: 72, p2: 85 }
+    return
+  }
+
+  const scale = Math.max(vw / activeNaturalWidth, vh / activeNaturalHeight)
+  const drawW = activeNaturalWidth * scale
+  const drawH = activeNaturalHeight * scale
+  const offsetX = (vw - drawW) / 2
+  const offsetY = (vh - drawH) / 2
+
+  renderer?.setImageBounds({ offsetX, offsetY, drawW, drawH })
+
+  const toPct = (ny: number) =>
+    Math.max(0, Math.min(100, ((offsetY + ny * drawH) / Math.max(1, vh)) * 100))
+  waterMaskStops.value = {
+    p0: toPct(0.6),
+    p1: toPct(0.72),
+    p2: toPct(0.85),
+  }
+}
 
 const hasActivePainting = computed(() => Boolean(activeImageUrl.value))
 const isDynamic = computed(() => props.sceneMotion === 'dynamic' && !props.reducedMotion)
@@ -149,12 +188,16 @@ function preloadBackgroundImage(url?: string) {
     previousImageUrl.value = null
     activeImageUrl.value = null
     activeImageReady.value = false
+    activeNaturalWidth = 0
+    activeNaturalHeight = 0
+    renderer?.setImageBounds(null)
     renderer?.setAtmosphereOnly(false)
     return
   }
 
   if (url === activeImageUrl.value && activeImageReady.value) {
     renderer?.setAtmosphereOnly(true)
+    updateImageBounds()
     return
   }
 
@@ -167,6 +210,9 @@ function preloadBackgroundImage(url?: string) {
     previousImageUrl.value = activeImageUrl.value
     activeImageReady.value = false
     activeImageUrl.value = url
+    activeNaturalWidth = img.naturalWidth
+    activeNaturalHeight = img.naturalHeight
+    updateImageBounds()
     renderer?.setAtmosphereOnly(true)
 
     const fadeDuration = props.reducedMotion ? 260 : 2100
@@ -189,6 +235,9 @@ function preloadBackgroundImage(url?: string) {
     previousImageUrl.value = null
     activeImageUrl.value = null
     activeImageReady.value = false
+    activeNaturalWidth = 0
+    activeNaturalHeight = 0
+    renderer?.setImageBounds(null)
     renderer?.setAtmosphereOnly(false)
   }
   img.src = url
@@ -289,11 +338,13 @@ onMounted(() => {
     atmosphereOnly: hasActivePainting.value,
   })
   renderer.setAtmosphereIntensity(isDynamic.value ? 1 : 0)
+  updateImageBounds()
 
   resizeObserver = new ResizeObserver((entries) => {
     const entry = entries[0]
     if (!entry || !renderer) return
     renderer.resize(entry.contentRect.width, entry.contentRect.height)
+    updateImageBounds(entry.contentRect.width, entry.contentRect.height)
   })
   resizeObserver.observe(containerRef.value)
 
@@ -390,6 +441,7 @@ defineExpose({
         alt=""
         class="pc-painting-water"
         :class="{ 'is-visible': activeImageReady }"
+        :style="waterMaskStyle"
       />
     </div>
 

@@ -90,9 +90,16 @@ export interface EraDefinition {
   palette: EraPalette
   visualMotif: VisualMotif
   musicPreset: MusicPreset
+  musicUrl?: string
   ambientPreset: AmbientPreset
   defaultTransition: TransitionType
   season: SeasonType
+}
+
+export interface PoemAnnotation {
+  term: string
+  reading?: string
+  note: string
 }
 
 export interface PoemLine {
@@ -113,9 +120,11 @@ export interface PoemEntry {
   genre: string
   certaintyNote?: string
   lines: PoemLine[]
+  annotations?: PoemAnnotation[]
   historicalLink: string
   appreciation: string
   audioUrl?: string
+  introDurationSec?: number
   copyrightNote: string
   copyrightStatus: 'public-domain' | 'excerpt-fair-use' | 'pending-check'
 }
@@ -151,6 +160,7 @@ export interface PlayerSettings {
   autoPlay: boolean
   reducedMotion: boolean
   showPinyin?: boolean
+  verticalPoem?: boolean
   speechRate: number
   volumes: AudioVolumes
   muted: boolean

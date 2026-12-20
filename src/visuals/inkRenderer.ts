@@ -1,5 +1,12 @@
 import type { EraPalette, SeasonType, VisualMotif } from '../types/poetic'
 
+export interface ImageCoverBounds {
+  offsetX: number
+  offsetY: number
+  drawW: number
+  drawH: number
+}
+
 export interface InkRendererState {
   palette: EraPalette
   motif: VisualMotif
@@ -292,6 +299,7 @@ export class InkRenderer {
   private atmosphereOnly = false
   private atmosphereIntensity = 1
   private targetAtmosphereIntensity = 1
+  private imageBounds: ImageCoverBounds | null = null
 
   // Pointer parallax (normalized -1..1)
   private pointerX = 0
@@ -413,6 +421,22 @@ export class InkRenderer {
       this.atmosphereIntensity = clamped
       this.render()
     }
+  }
+
+  public setImageBounds(bounds: ImageCoverBounds | null): void {
+    if (this.disposed) return
+    this.imageBounds = bounds ? { ...bounds } : null
+    this.render()
+  }
+
+  private mapImg(nx: number, ny: number): { x: number; y: number } {
+    if (this.imageBounds) {
+      return {
+        x: this.imageBounds.offsetX + nx * this.imageBounds.drawW,
+        y: this.imageBounds.offsetY + ny * this.imageBounds.drawH,
+      }
+    }
+    return { x: nx * this.width, y: ny * this.height }
   }
 
   public setState(next: Partial<InkRendererState>): void {
@@ -1149,16 +1173,17 @@ export class InkRenderer {
         // Swaying ink reeds (蒹葭) anchored at far bottom-left & bottom-right corners
         this.drawSwayingReeds(ctx, w, h, pal, t, 'left')
         this.drawSwayingReeds(ctx, w, h, pal, t, 'right')
-        // Subtle shimmering water glints across the lower river
-        this.drawWaterShimmers(ctx, w, h, pal, t, 0.72, 0.94, 14)
+        // Subtle shimmering water glints locked to the painted lower river band
+        this.drawWaterShimmers(ctx, w, h, pal, t, 0.66, 0.92, 14)
         // Tiny distant ink birds gliding across upper mist
         this.drawAtmosphereBirds(ctx, w, h, pal, t, 0.21, 22)
         break
       }
 
       case 'frontier-pass': {
-        // Curling rising beacon smoke (烽燧袅袅青烟) from right-side distant ridge
-        this.drawBeaconSmoke(ctx, w * 0.74, h * 0.57, pal, t)
+        // Curling rising beacon smoke (烽燧袅袅青烟) locked to distant ridge on painting
+        const beacon = this.mapImg(0.74, 0.56)
+        this.drawBeaconSmoke(ctx, beacon.x, beacon.y, pal, t)
         // Low frontier wind dust wisps drifting across lower plateau
         this.drawWindDustWisps(ctx, w, h, pal, t)
         break
@@ -1183,9 +1208,9 @@ export class InkRenderer {
       }
 
       case 'jiangnan-rain': {
-        // Continuous expanding concentric raindrop ripples across lower water band
+        // Continuous expanding concentric raindrop ripples locked to painted water band
         this.drawRipples(ctx, w, h, pal, true)
-        this.drawWaterShimmers(ctx, w, h, pal, t, 0.7, 0.95, 10)
+        this.drawWaterShimmers(ctx, w, h, pal, t, 0.68, 0.94, 10)
         break
       }
 
@@ -1198,14 +1223,18 @@ export class InkRenderer {
       case 'palace-garden': {
         // Gently swaying willow/pine twigs at far lower-left edge + water light shimmer
         this.drawSwayingWillowCorner(ctx, w, h, pal, t)
-        this.drawWaterShimmers(ctx, w, h, pal, t, 0.73, 0.94, 12)
+        this.drawWaterShimmers(ctx, w, h, pal, t, 0.66, 0.92, 12)
         break
       }
 
       case 'courtyard-twilight': {
         if (this.season === 'winter') {
-          // Qing winter night: gently flickering warm amber lantern glow in lower-right distance
-          this.drawAmberLanternGlow(ctx, w * 0.66, h * 0.76, Math.min(w, h) * 0.14, t)
+          // Qing winter night: warm amber lantern glow locked to painted lower-right window
+          const lantern = this.mapImg(0.66, 0.76)
+          const unit = this.imageBounds
+            ? Math.min(this.imageBounds.drawW, this.imageBounds.drawH)
+            : Math.min(w, h)
+          this.drawAmberLanternGlow(ctx, lantern.x, lantern.y, unit * 0.14, t)
         } else {
           // Late Qing dusk: soft breathing muted sunset horizon glow
           this.drawHorizonSunsetGlow(ctx, w, h, pal, t)
@@ -1214,8 +1243,8 @@ export class InkRenderer {
       }
 
       case 'modern-dawn': {
-        // Warm dawn shimmer glints along the lower river + occasional distant gliding gull
-        this.drawWaterShimmers(ctx, w, h, pal, t, 0.7, 0.94, 16, true)
+        // Warm dawn shimmer glints locked to painted lower river + occasional distant gliding gull
+        this.drawWaterShimmers(ctx, w, h, pal, t, 0.66, 0.92, 16, true)
         this.drawSingleGull(ctx, w, h, pal, t)
         break
       }
@@ -1279,8 +1308,8 @@ export class InkRenderer {
 
   private drawWaterShimmers(
     ctx: CanvasRenderingContext2D,
-    w: number,
-    h: number,
+    _w: number,
+    _h: number,
     pal: InterpolatedPalette,
     t: number,
     yStartRatio: number,
@@ -1299,14 +1328,16 @@ export class InkRenderer {
     for (let i = 0; i < count; i++) {
       const seed = i * 97.3
       const pulse = 0.25 + 0.75 * Math.pow(0.5 + 0.5 * Math.sin(t * (0.9 + (i % 4) * 0.25) + seed), 2)
-      const y = h * (yStartRatio + ((i + 0.5) / count) * (yEndRatio - yStartRatio))
-      const x = w * (0.1 + ((Math.sin(seed) * 0.5 + 0.5) * 0.8)) + (this.reducedMotion ? 0 : Math.sin(t * 0.4 + i) * 18)
+      const ny = yStartRatio + ((i + 0.5) / count) * (yEndRatio - yStartRatio)
+      const nx = 0.1 + (Math.sin(seed) * 0.5 + 0.5) * 0.8
+      const pos = this.mapImg(nx, ny)
+      const x = pos.x + (this.reducedMotion ? 0 : Math.sin(t * 0.4 + i) * 18)
       const len = 28 + (i % 5) * 20
       ctx.strokeStyle = rgbaStr(baseColor, (warm ? 0.34 : 0.28) * pulse)
       ctx.lineWidth = warm ? 1.5 : 1.15
       ctx.beginPath()
-      ctx.moveTo(x - len * 0.5, y)
-      ctx.lineTo(x + len * 0.5, y)
+      ctx.moveTo(x - len * 0.5, pos.y)
+      ctx.lineTo(x + len * 0.5, pos.y)
       ctx.stroke()
     }
     ctx.restore()
@@ -1344,7 +1375,7 @@ export class InkRenderer {
   private drawWindDustWisps(
     ctx: CanvasRenderingContext2D,
     w: number,
-    h: number,
+    _h: number,
     pal: InterpolatedPalette,
     t: number
   ): void {
@@ -1353,7 +1384,7 @@ export class InkRenderer {
     for (let i = 0; i < 4; i++) {
       const span = w + 360
       const cx = (((i * 310 + t * (48 + i * 10)) % span) + span) % span - 180
-      const cy = h * (0.68 + (i % 3) * 0.08)
+      const cy = this.mapImg(0.5, 0.68 + (i % 3) * 0.08).y
       const rx = 140 + (i % 2) * 80
       const ry = 18
       const g = ctx.createRadialGradient(cx, cy, 4, cx, cy, rx)
@@ -1399,7 +1430,7 @@ export class InkRenderer {
   private drawHorizonSmoke(
     ctx: CanvasRenderingContext2D,
     w: number,
-    h: number,
+    _h: number,
     pal: InterpolatedPalette,
     t: number
   ): void {
@@ -1407,7 +1438,7 @@ export class InkRenderer {
     for (let i = 0; i < 6; i++) {
       const span = w + 420
       const cx = (((i * 250 + t * (20 + (i % 3) * 8)) % span) + span) % span - 210
-      const cy = h * (0.62 + (i % 3) * 0.08)
+      const cy = this.mapImg(0.5, 0.62 + (i % 3) * 0.08).y
       const r = 120 + (i % 2) * 70
       const g = ctx.createRadialGradient(cx, cy, r * 0.1, cx, cy, r)
       g.addColorStop(0, rgbaStr(pal.inkPrimary, 0.24))
@@ -1484,17 +1515,16 @@ export class InkRenderer {
   ): void {
     ctx.save()
     const breath = this.reducedMotion ? 1 : 0.7 + 0.3 * Math.sin(t * 0.42)
-    const cx = w * 0.5
-    const cy = h * 0.66
-    const rx = w * 0.46
-    const ry = h * 0.18
-    const g = ctx.createRadialGradient(cx, cy, 10, cx, cy, rx)
+    const center = this.mapImg(0.5, 0.66)
+    const rx = (this.imageBounds?.drawW ?? w) * 0.46
+    const ry = (this.imageBounds?.drawH ?? h) * 0.18
+    const g = ctx.createRadialGradient(center.x, center.y, 10, center.x, center.y, rx)
     g.addColorStop(0, `rgba(218, 136, 92, ${(0.2 * breath).toFixed(3)})`)
     g.addColorStop(0.5, rgbaStr(pal.accent, 0.08 * breath))
     g.addColorStop(1, 'rgba(218, 136, 92, 0)')
     ctx.fillStyle = g
     ctx.beginPath()
-    ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2)
+    ctx.ellipse(center.x, center.y, rx, ry, 0, 0, Math.PI * 2)
     ctx.fill()
     ctx.restore()
   }
@@ -1502,13 +1532,13 @@ export class InkRenderer {
   private drawSingleGull(
     ctx: CanvasRenderingContext2D,
     w: number,
-    h: number,
+    _h: number,
     pal: InterpolatedPalette,
     t: number
   ): void {
     const span = w + 200
     const x = (((w * 0.25 + (this.reducedMotion ? 0 : t * 24)) % span) + span) % span - 100
-    const y = h * 0.26 + (this.reducedMotion ? 0 : Math.sin(t * 0.5) * 10)
+    const y = this.mapImg(0.5, 0.26).y + (this.reducedMotion ? 0 : Math.sin(t * 0.5) * 10)
     const flap = this.reducedMotion ? 0 : Math.sin(t * 2.4) * 4.5
     ctx.save()
     ctx.strokeStyle = rgbaStr(pal.inkPrimary, 0.38)
@@ -1525,7 +1555,7 @@ export class InkRenderer {
   private drawAtmosphereBirds(
     ctx: CanvasRenderingContext2D,
     w: number,
-    h: number,
+    _h: number,
     pal: InterpolatedPalette,
     t: number,
     yRatio = 0.22,
@@ -1533,7 +1563,7 @@ export class InkRenderer {
   ): void {
     const span = w + 260
     const leadX = (((w * 0.18 + (this.reducedMotion ? 0 : t * speed)) % span) + span) % span - 130
-    const leadY = h * yRatio + (this.reducedMotion ? 0 : Math.sin(t * 0.35) * 10)
+    const leadY = this.mapImg(0.5, yRatio).y + (this.reducedMotion ? 0 : Math.sin(t * 0.35) * 10)
     const birds = [
       { dx: 0, dy: 0, s: 1.0 },
       { dx: -26, dy: 12, s: 0.85 },
@@ -1882,8 +1912,8 @@ export class InkRenderer {
 
   private drawRipples(
     ctx: CanvasRenderingContext2D,
-    w: number,
-    h: number,
+    _w: number,
+    _h: number,
     pal: InterpolatedPalette,
     boosted = false
   ): void {
@@ -1894,17 +1924,18 @@ export class InkRenderer {
       const p = r.age / r.duration
       const rad = 4 + easeOutQuart(p) * r.maxRadius
       const alpha = (1 - p) * (boosted ? 0.36 : 0.16)
+      const pt = this.atmosphereOnly ? this.mapImg(r.x, r.y) : { x: r.x * this.width, y: r.y * this.height }
       ctx.strokeStyle = rgbaStr(color, alpha)
       ctx.lineWidth = boosted ? 1.15 : 0.8
       ctx.beginPath()
-      ctx.ellipse(r.x * w, r.y * h, rad, rad * 0.24, 0, 0, Math.PI * 2)
+      ctx.ellipse(pt.x, pt.y, rad, rad * 0.24, 0, 0, Math.PI * 2)
       ctx.stroke()
       if (boosted && p > 0.18) {
         const inner = rad * 0.58
         ctx.strokeStyle = rgbaStr(color, alpha * 0.58)
         ctx.lineWidth = 0.85
         ctx.beginPath()
-        ctx.ellipse(r.x * w, r.y * h, inner, inner * 0.24, 0, 0, Math.PI * 2)
+        ctx.ellipse(pt.x, pt.y, inner, inner * 0.24, 0, 0, Math.PI * 2)
         ctx.stroke()
       }
     }

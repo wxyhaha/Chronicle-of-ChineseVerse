@@ -31,6 +31,7 @@ const STORAGE_KEY = 'poetic-china:settings:v1';
 const DEFAULT_SETTINGS: PlayerSettings = {
   autoPlay: true,
   reducedMotion: false,
+  verticalPoem: false,
   speechRate: 0.85,
   volumes: {
     recitation: 0.9,
@@ -56,6 +57,8 @@ function loadSettings(): PlayerSettings {
       autoPlay: typeof parsed.autoPlay === 'boolean' ? parsed.autoPlay : DEFAULT_SETTINGS.autoPlay,
       reducedMotion:
         typeof parsed.reducedMotion === 'boolean' ? parsed.reducedMotion : false,
+      verticalPoem:
+        typeof parsed.verticalPoem === 'boolean' ? parsed.verticalPoem : false,
       speechRate:
         typeof parsed.speechRate === 'number'
           ? Math.max(0.6, Math.min(1.25, parsed.speechRate))
@@ -88,6 +91,10 @@ const isPlaying = ref(false);
 
 const chapterVeilVisible = ref(false);
 const chapterVeilEra = ref<EraDefinition | null>(null);
+
+const showIndexDrawer = ref(false);
+const showFinale = ref(false);
+const seenHistoryNodeIds = reactive(new Set<string>());
 
 const controlsIdle = ref(false);
 
@@ -204,6 +211,9 @@ function preloadImageUrl(url?: string) {
 function preloadNextNodeImage() {
   preloadImageUrl(ALL_NODES[activeNodeIndex.value + 1]?.backgroundImageUrl);
   preloadImageUrl(ALL_NODES[activeNodeIndex.value - 1]?.backgroundImageUrl);
+  // Preload current & next poem MP3 metadata cleanly
+  audioManager.preloadPoemAudio(activeNode.value.poems[0]?.audioUrl);
+  audioManager.preloadPoemAudio(ALL_NODES[activeNodeIndex.value + 1]?.poems[0]?.audioUrl);
 }
 
 function startHistoryPhase(_token: number) {
@@ -229,11 +239,14 @@ function schedulePostHistoryAdvance(token: number) {
 
 function handleNarrativeComplete() {
   historyNarrativeComplete = true;
+  seenHistoryNodeIds.add(activeNode.value.id);
   schedulePostHistoryAdvance(flowToken);
 }
 
 async function startPoemPhase(token: number, startLine = 0) {
   clearPhaseTimer();
+  seenHistoryNodeIds.add(activeNode.value.id);
+  showFinale.value = false;
   phase.value = 'poem';
   activeLineIndex.value = startLine;
   lineProgress.value = 0;
@@ -292,14 +305,16 @@ function startInsightPhase(token: number) {
   phase.value = 'insight';
   syncAudioStatus();
 
-  if (settings.autoPlay && isPlaying.value && canNext.value) {
+  if (settings.autoPlay && isPlaying.value) {
     phaseTimer = window.setTimeout(() => {
       if (token !== flowToken || !isPlaying.value) return;
-      goToNode(activeNodeIndex.value + 1);
+      if (canNext.value) {
+        goToNode(activeNodeIndex.value + 1);
+      } else {
+        isPlaying.value = false;
+        showFinale.value = true;
+      }
     }, 9500);
-  } else if (settings.autoPlay && !canNext.value) {
-    // Reached final node of the journey
-    isPlaying.value = false;
   }
 }
 
@@ -314,6 +329,8 @@ function goToNode(targetIndex: number, opts: { autoStart?: boolean } = {}) {
   clearPhaseTimer();
   clearVeilTimer();
   audioManager.stopRecitation();
+  showIndexDrawer.value = false;
+  showFinale.value = false;
 
   activeNodeIndex.value = clamped;
   activePoemIndex.value = 0;
@@ -333,6 +350,7 @@ function goToNode(targetIndex: number, opts: { autoStart?: boolean } = {}) {
       nextNode.musicPreset ?? nextEra.musicPreset,
       nextNode.ambientPreset ?? nextEra.ambientPreset,
       crossfadeSec,
+      nextEra.musicUrl,
     );
   }
 
@@ -367,7 +385,12 @@ async function handleEnter(payload: { muted: boolean }) {
   isPlaying.value = true;
 
   await audioManager.unlock();
-  audioManager.transitionToScene(activeMusicPreset.value, activeAmbientPreset.value, 5.2);
+  audioManager.transitionToScene(
+    activeMusicPreset.value,
+    activeAmbientPreset.value,
+    5.2,
+    activeEra.value.musicUrl,
+  );
   syncAudioStatus();
   preloadNextNodeImage();
 
@@ -511,6 +534,30 @@ function handleUpdateSpeechRate(rate: number) {
   bumpIdleTimer();
 }
 
+function handleAdvanceFromInsight() {
+  if (canNext.value) {
+    goToNode(activeNodeIndex.value + 1);
+  } else {
+    clearPhaseTimer();
+    isPlaying.value = false;
+    showFinale.value = true;
+  }
+}
+
+function handleRestartJourney() {
+  showFinale.value = false;
+  goToNode(0, { autoStart: true });
+}
+
+function handleStayOnFinal() {
+  showFinale.value = false;
+}
+
+function handleToggleVerticalPoem() {
+  settings.verticalPoem = !settings.verticalPoem;
+  bumpIdleTimer();
+}
+
 function handleKeydown(e: KeyboardEvent) {
   if (!hasEntered.value) return;
 
@@ -519,6 +566,14 @@ function handleKeydown(e: KeyboardEvent) {
   const isFormEl = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
 
   if (e.key === 'Escape') {
+    if (showIndexDrawer.value) {
+      showIndexDrawer.value = false;
+      return;
+    }
+    if (showFinale.value) {
+      showFinale.value = false;
+      return;
+    }
     controlBarRef.value?.closeMixer();
     return;
   }
@@ -560,6 +615,7 @@ watch(
   () => [
     settings.autoPlay,
     settings.reducedMotion,
+    settings.verticalPoem,
     settings.speechRate,
     settings.muted,
     settings.volumes.recitation,
@@ -625,16 +681,19 @@ onBeforeUnmount(() => {
         :total-nodes="ALL_NODES.length"
         :paused="!isPlaying"
         :reduced-motion="settings.reducedMotion"
+        :already-seen-history="seenHistoryNodeIds.has(activeNode.id)"
+        :vertical-poem="settings.verticalPoem"
         @select-phase="handleSelectPhase"
         @jump-line="handleJumpLine"
-        @advance="handleNextNode"
+        @advance="handleAdvanceFromInsight"
         @narrative-complete="handleNarrativeComplete"
+        @open-index="showIndexDrawer = true"
       />
 
       <!-- Bottom chrome: gently fades when idle -->
       <footer
         class="bottom-chrome"
-        :class="{ 'is-idle': controlsIdle }"
+        :class="{ 'is-idle': controlsIdle && !showIndexDrawer && !showFinale }"
         @pointerenter="bumpIdleTimer"
         @focusin="bumpIdleTimer"
       >
@@ -654,6 +713,9 @@ onBeforeUnmount(() => {
           :can-next="canNext"
           :auto-play="settings.autoPlay"
           :reduced-motion="settings.reducedMotion"
+          :vertical-poem="settings.verticalPoem"
+          :line-index="activeLineIndex"
+          :total-lines="activePoem.lines.length"
           :muted="settings.muted"
           :volumes="settings.volumes"
           :speech-rate="settings.speechRate"
@@ -665,11 +727,111 @@ onBeforeUnmount(() => {
           @replay-poem="handleReplayPoem"
           @toggle-autoplay="handleToggleAutoPlay"
           @toggle-reduced-motion="handleToggleReducedMotion"
+          @toggle-vertical-poem="handleToggleVerticalPoem"
           @toggle-mute="handleToggleMute"
           @update-volume="handleUpdateVolume"
           @update-speech-rate="handleUpdateSpeechRate"
         />
       </footer>
+
+      <!-- Full-Scroll Chapter Index Drawer -->
+      <Transition name="drawer-fade">
+        <div
+          v-if="showIndexDrawer"
+          class="index-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="全卷目录"
+          @click.self="showIndexDrawer = false"
+        >
+          <aside class="index-drawer pc-scroll">
+            <header class="index-header">
+              <div>
+                <p class="index-eyebrow">Poetic China · Index</p>
+                <h2 class="index-title">全卷目录</h2>
+              </div>
+              <button
+                type="button"
+                class="index-close"
+                aria-label="关闭目录"
+                @click="showIndexDrawer = false"
+              >
+                关闭
+              </button>
+            </header>
+
+            <div class="index-body">
+              <section
+                v-for="era in ERAS"
+                :key="era.id"
+                class="index-era-group"
+              >
+                <h3 class="index-era-title">
+                  <span>{{ era.name }}</span>
+                  <span class="index-era-years">{{ era.yearRange }}</span>
+                </h3>
+
+                <ul class="index-node-list">
+                  <li
+                    v-for="(node, idx) in ALL_NODES"
+                    v-show="node.eraId === era.id"
+                    :key="node.id"
+                  >
+                    <button
+                      type="button"
+                      class="index-node-btn"
+                      :class="{ 'is-active': idx === activeNodeIndex }"
+                      @click="goToNode(idx)"
+                    >
+                      <span class="index-node-order">{{ String(idx + 1).padStart(2, '0') }}</span>
+                      <span class="index-node-main">
+                        <strong>{{ node.title }}</strong>
+                        <span class="index-node-poem">《{{ node.poems[0]?.title }}》 · {{ node.poems[0]?.author }}</span>
+                      </span>
+                      <span class="index-node-year">{{ node.yearRange }}</span>
+                    </button>
+                  </li>
+                </ul>
+              </section>
+            </div>
+          </aside>
+        </div>
+      </Transition>
+
+      <!-- Poetic Finale Curtain -->
+      <Transition name="curtain-fade">
+        <section
+          v-if="showFinale"
+          class="finale-curtain"
+          role="dialog"
+          aria-modal="true"
+          aria-label="全卷终"
+        >
+          <div class="finale-inner">
+            <div class="finale-seal" aria-hidden="true">终</div>
+            <p class="finale-en">Finis · Poetic China</p>
+            <h2 class="finale-title">全卷终 · 诗与山河</h2>
+            <div class="finale-rule" aria-hidden="true" />
+            <p class="finale-tagline">以诗为舟，已渡千年山河</p>
+            <div class="finale-actions">
+              <button
+                type="button"
+                class="finale-btn-primary"
+                @click="handleRestartJourney"
+              >
+                重游山河（从先秦再启）
+              </button>
+              <button
+                type="button"
+                class="finale-btn-secondary"
+                @click="handleStayOnFinal"
+              >
+                停驻此篇
+              </button>
+            </div>
+          </div>
+        </section>
+      </Transition>
     </template>
 
     <!-- Cross-era chapter interstitial -->
@@ -718,15 +880,289 @@ onBeforeUnmount(() => {
   opacity: 1;
 }
 
+.curtain-fade-enter-active,
 .curtain-fade-leave-active {
   transition: opacity 0.9s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+.curtain-fade-enter-from,
 .curtain-fade-leave-to {
   opacity: 0;
 }
 
+/* Full-scroll Chapter Index Drawer */
+.index-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  justify-content: flex-end;
+  background: color-mix(in srgb, var(--pc-ink, #23201c) 38%, transparent);
+}
+
+.index-drawer {
+  width: min(30rem, 92vw);
+  height: 100dvh;
+  padding: clamp(1.25rem, 3vw, 2rem);
+  background: color-mix(in srgb, var(--pc-bg-mid, #ece4d6) 96%, transparent);
+  border-left: 1px solid color-mix(in srgb, var(--pc-text-primary, #1f1c18) 18%, transparent);
+  color: var(--pc-text-primary, #1f1c18);
+  display: flex;
+  flex-direction: column;
+}
+
+.index-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  padding-bottom: 1rem;
+  margin-bottom: 1.25rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--pc-text-primary, #1f1c18) 16%, transparent);
+  flex-shrink: 0;
+}
+
+.index-eyebrow {
+  margin: 0 0 0.25rem;
+  font-family: var(--pc-font-latin, 'Cormorant Garamond', Georgia, serif);
+  font-size: 0.72rem;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--pc-text-muted, #6f685d);
+}
+
+.index-title {
+  margin: 0;
+  font-family: var(--pc-font-serif, 'Noto Serif SC', 'Songti SC', serif);
+  font-size: 1.4rem;
+  font-weight: 400;
+  letter-spacing: 0.18em;
+}
+
+.index-close {
+  appearance: none;
+  background: transparent;
+  border: none;
+  padding: 0.25rem 0.3rem;
+  font-family: var(--pc-font-serif, 'Noto Serif SC', 'Songti SC', serif);
+  font-size: 0.8rem;
+  letter-spacing: 0.14em;
+  color: var(--pc-text-muted, #6f685d);
+  cursor: pointer;
+}
+
+.index-close:hover {
+  color: var(--pc-accent, #9a3b2e);
+}
+
+.index-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1.4rem;
+}
+
+.index-era-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 0 0 0.5rem;
+  font-family: var(--pc-font-serif, 'Noto Serif SC', 'Songti SC', serif);
+  font-size: 0.86rem;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  color: var(--pc-accent, #9a3b2e);
+}
+
+.index-era-years {
+  font-size: 0.7rem;
+  font-weight: 400;
+  color: var(--pc-text-muted, #6f685d);
+}
+
+.index-node-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.index-node-btn {
+  width: 100%;
+  appearance: none;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid color-mix(in srgb, var(--pc-text-primary, #1f1c18) 8%, transparent);
+  padding: 0.62rem 0.35rem;
+  display: grid;
+  grid-template-columns: 1.8rem 1fr auto;
+  align-items: baseline;
+  gap: 0.55rem;
+  text-align: left;
+  color: var(--pc-text-primary, #1f1c18);
+  cursor: pointer;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.index-node-btn:hover {
+  background: color-mix(in srgb, var(--pc-accent, #9a3b2e) 8%, transparent);
+}
+
+.index-node-btn.is-active {
+  color: var(--pc-accent, #9a3b2e);
+  background: color-mix(in srgb, var(--pc-accent, #9a3b2e) 10%, transparent);
+}
+
+.index-node-order {
+  font-family: var(--pc-font-latin, 'Cormorant Garamond', Georgia, serif);
+  font-size: 0.8rem;
+  color: var(--pc-text-muted, #6f685d);
+}
+
+.index-node-main {
+  display: flex;
+  flex-direction: column;
+  gap: 0.14rem;
+  min-width: 0;
+}
+
+.index-node-main strong {
+  font-family: var(--pc-font-serif, 'Noto Serif SC', 'Songti SC', serif);
+  font-size: 0.88rem;
+  font-weight: 400;
+  letter-spacing: 0.06em;
+}
+
+.index-node-poem {
+  font-size: 0.72rem;
+  color: var(--pc-text-muted, #6f685d);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.index-node-year {
+  font-size: 0.68rem;
+  color: var(--pc-text-muted, #6f685d);
+  white-space: nowrap;
+}
+
+/* Poetic Finale Curtain */
+.finale-curtain {
+  position: fixed;
+  inset: 0;
+  z-index: 48;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2rem;
+  text-align: center;
+  color: var(--pc-text-primary, #1f1c18);
+  background: radial-gradient(
+    ellipse at center,
+    color-mix(in srgb, var(--pc-bg-mid, #eae4d8) 92%, transparent) 0%,
+    color-mix(in srgb, var(--pc-bg-bottom, #d7d0c2) 90%, transparent) 100%
+  );
+}
+
+.finale-inner {
+  max-width: 32rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.finale-seal {
+  width: 2rem;
+  height: 2rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 1.4rem;
+  font-family: var(--pc-font-serif, 'Noto Serif SC', 'Songti SC', serif);
+  font-size: 0.92rem;
+  color: var(--pc-accent, #9a3b2e);
+  border: 1px solid color-mix(in srgb, var(--pc-accent, #9a3b2e) 72%, transparent);
+}
+
+.finale-en {
+  margin: 0 0 0.65rem;
+  font-family: var(--pc-font-latin, 'Cormorant Garamond', Georgia, serif);
+  font-size: 0.85rem;
+  letter-spacing: 0.34em;
+  text-transform: uppercase;
+  color: var(--pc-text-secondary, #4a453c);
+}
+
+.finale-title {
+  margin: 0;
+  font-family: var(--pc-font-serif, 'Noto Serif SC', 'Songti SC', serif);
+  font-size: clamp(1.85rem, 4.2vw, 2.85rem);
+  font-weight: 300;
+  letter-spacing: 0.22em;
+}
+
+.finale-rule {
+  width: 2.6rem;
+  height: 1px;
+  margin: 1.65rem 0 1.4rem;
+  background: color-mix(in srgb, var(--pc-text-primary, #1f1c18) 28%, transparent);
+}
+
+.finale-tagline {
+  margin: 0 0 2.35rem;
+  font-family: var(--pc-font-serif, 'Noto Serif SC', 'Songti SC', serif);
+  font-size: 1.05rem;
+  letter-spacing: 0.2em;
+  color: var(--pc-text-secondary, #4a453c);
+}
+
+.finale-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.9rem;
+}
+
+.finale-btn-primary {
+  appearance: none;
+  background: transparent;
+  color: var(--pc-text-primary, #1f1c18);
+  border: 1px solid color-mix(in srgb, var(--pc-text-primary, #1f1c18) 46%, transparent);
+  padding: 0.78rem 2.2rem;
+  font-family: var(--pc-font-serif, 'Noto Serif SC', 'Songti SC', serif);
+  font-size: 0.92rem;
+  letter-spacing: 0.2em;
+  cursor: pointer;
+  transition: background-color 0.3s ease, color 0.3s ease, border-color 0.3s ease;
+}
+
+.finale-btn-primary:hover {
+  background: var(--pc-text-primary, #1f1c18);
+  border-color: var(--pc-text-primary, #1f1c18);
+  color: var(--pc-bg-mid, #eae4d8);
+}
+
+.finale-btn-secondary {
+  appearance: none;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid transparent;
+  padding: 0.3rem 0.5rem;
+  font-family: var(--pc-font-serif, 'Noto Serif SC', 'Songti SC', serif);
+  font-size: 0.8rem;
+  letter-spacing: 0.18em;
+  color: var(--pc-text-muted, #6f685d);
+  cursor: pointer;
+}
+
+.finale-btn-secondary:hover {
+  color: var(--pc-text-primary, #1f1c18);
+  border-bottom-color: color-mix(in srgb, var(--pc-text-primary, #1f1c18) 32%, transparent);
+}
+
 :global(.reduced-motion) .bottom-chrome,
+:global(.reduced-motion) .curtain-fade-enter-active,
 :global(.reduced-motion) .curtain-fade-leave-active {
   transition-duration: 0.12s;
 }

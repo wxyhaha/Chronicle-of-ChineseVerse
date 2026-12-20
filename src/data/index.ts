@@ -8,21 +8,21 @@ import { RECITATION_MANIFEST } from './recitationManifest'
 export { ERAS }
 
 export const ERA_SCENE_IMAGES: Record<EraId, string> = {
-  'pre-qin': '/images/scenes/pre-qin.jpg',
-  'qin-han': '/images/scenes/qin-han.jpg',
-  'wei-jin': '/images/scenes/wei-jin.jpg',
-  'sui-tang': '/images/scenes/sui-tang.jpg',
-  song: '/images/scenes/song.jpg',
-  'liao-jin-yuan': '/images/scenes/liao-jin-yuan.jpg',
-  ming: '/images/scenes/ming.jpg',
-  qing: '/images/scenes/qing.jpg',
-  modern: '/images/scenes/modern.jpg',
+  'pre-qin': '/images/scenes/pre-qin.webp',
+  'qin-han': '/images/scenes/qin-han.webp',
+  'wei-jin': '/images/scenes/wei-jin.webp',
+  'sui-tang': '/images/scenes/sui-tang.webp',
+  song: '/images/scenes/song.webp',
+  'liao-jin-yuan': '/images/scenes/liao-jin-yuan.webp',
+  ming: '/images/scenes/ming.webp',
+  qing: '/images/scenes/qing.webp',
+  modern: '/images/scenes/modern.webp',
 }
 
 export const NODE_SCENE_IMAGE_OVERRIDES: Record<string, string> = {
-  'sui-tang-anshi': '/images/scenes/node-anshi.jpg',
-  'song-northern': '/images/scenes/node-chibi.jpg',
-  'qing-late-awakening': '/images/scenes/node-late-qing.jpg',
+  'sui-tang-anshi': '/images/scenes/node-anshi.webp',
+  'song-northern': '/images/scenes/node-chibi.webp',
+  'qing-late-awakening': '/images/scenes/node-late-qing.webp',
 }
 
 const DARK_SCENE_NODE_IDS = new Set([
@@ -68,9 +68,13 @@ export function getSceneImageUrl(
 function attachRecitationAudio(poem: PoemEntry): PoemEntry {
   const entry = RECITATION_MANIFEST[poem.id]
   if (!entry) return poem
+  const introDurationSec =
+    poem.introDurationSec ??
+    (entry as { introDurationSec?: number }).introDurationSec
   return {
     ...poem,
     audioUrl: poem.audioUrl ?? entry.audioUrl,
+    ...(introDurationSec !== undefined ? { introDurationSec } : {}),
     lines: poem.lines.map((line, idx) => {
       const timing = entry.timings[idx]
       if (!timing) return line

@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type {
   EraDefinition,
   HistoricalNode,
   PlaybackPhase,
+  PoemAnnotation,
   PoemEntry,
 } from '../types/poetic';
 
@@ -19,10 +20,14 @@ const props = withDefaults(
     totalNodes: number;
     paused?: boolean;
     reducedMotion?: boolean;
+    alreadySeenHistory?: boolean;
+    verticalPoem?: boolean;
   }>(),
   {
     paused: false,
     reducedMotion: false,
+    alreadySeenHistory: false,
+    verticalPoem: false,
   },
 );
 
@@ -31,6 +36,7 @@ const emit = defineEmits<{
   (e: 'jump-line', index: number): void;
   (e: 'advance'): void;
   (e: 'narrative-complete'): void;
+  (e: 'open-index'): void;
 }>();
 
 const effectiveTab = computed<'history' | 'poem' | 'insight'>(() => {
@@ -60,6 +66,117 @@ const clampedProgress = computed(() => {
 });
 
 const isLongPoem = computed(() => props.poem.lines.length >= 10);
+
+const useVerticalLayout = computed(
+  () => props.verticalPoem && props.poem.lines.length > 0 && props.poem.lines.length <= 8,
+);
+
+const isSpokenIntro = computed(
+  () => props.phase === 'poem' && props.activeLineIndex === -1,
+);
+
+// ---------------------------------------------------------------------------
+// Micro-annotations (longest-term-first non-overlapping split)
+// ---------------------------------------------------------------------------
+interface LineSegment {
+  text: string;
+  annotation?: PoemAnnotation;
+}
+
+const activeAnnotationKey = ref<string | null>(null);
+const activeAnnotation = ref<PoemAnnotation | null>(null);
+const poemLinesRef = ref<HTMLElement | null>(null);
+
+function splitLineByAnnotations(text: string, annotations?: PoemAnnotation[]): LineSegment[] {
+  if (!annotations || annotations.length === 0) {
+    return [{ text }];
+  }
+  const sorted = [...annotations]
+    .filter((a) => a.term && a.term.trim().length > 0)
+    .sort((a, b) => b.term.length - a.term.length);
+
+  if (sorted.length === 0) return [{ text }];
+
+  const segments: LineSegment[] = [];
+  let cursor = 0;
+
+  while (cursor < text.length) {
+    let bestIdx = -1;
+    let bestAnnot: PoemAnnotation | null = null;
+
+    for (const annot of sorted) {
+      const idx = text.indexOf(annot.term, cursor);
+      if (idx === -1) continue;
+      if (
+        bestIdx === -1 ||
+        idx < bestIdx ||
+        (idx === bestIdx && bestAnnot && annot.term.length > bestAnnot.term.length)
+      ) {
+        bestIdx = idx;
+        bestAnnot = annot;
+      }
+    }
+
+    if (bestIdx === -1 || !bestAnnot) {
+      segments.push({ text: text.slice(cursor) });
+      break;
+    }
+
+    if (bestIdx > cursor) {
+      segments.push({ text: text.slice(cursor, bestIdx) });
+    }
+
+    segments.push({
+      text: bestAnnot.term,
+      annotation: bestAnnot,
+    });
+    cursor = bestIdx + bestAnnot.term.length;
+  }
+
+  return segments;
+}
+
+const parsedPoemLines = computed(() =>
+  props.poem.lines.map((line) => ({
+    raw: line.text,
+    segments: splitLineByAnnotations(line.text, props.poem.annotations),
+  })),
+);
+
+function closeAnnotation() {
+  activeAnnotationKey.value = null;
+  activeAnnotation.value = null;
+}
+
+function handleAnnotClick(lineIdx: number, segIdx: number, annot: PoemAnnotation, e: MouseEvent) {
+  e.stopPropagation();
+  const key = `${props.poem.id}-${lineIdx}-${segIdx}`;
+  if (activeAnnotationKey.value === key) {
+    closeAnnotation();
+  } else {
+    activeAnnotationKey.value = key;
+    activeAnnotation.value = annot;
+  }
+}
+
+function handleLineClick(idx: number) {
+  closeAnnotation();
+  emit('jump-line', idx);
+}
+
+function handleDocumentClick(e: MouseEvent) {
+  if (!activeAnnotation.value) return;
+  const target = e.target as Node | null;
+  if (poemLinesRef.value && target && !poemLinesRef.value.contains(target)) {
+    closeAnnotation();
+  }
+}
+
+function handleKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape' && activeAnnotation.value) {
+    closeAnnotation();
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Ink-fade character-by-character narrative reveal (History phase)
@@ -120,7 +237,7 @@ function scheduleNextChar() {
   clearRevealTimer();
   if (effectiveTab.value !== 'history') return;
   if (isNarrativeComplete.value) return;
-  if (props.reducedMotion || totalNarrativeChars.value === 0) {
+  if (props.reducedMotion || props.alreadySeenHistory || totalNarrativeChars.value === 0) {
     finishNarrativeReveal();
     return;
   }
@@ -151,7 +268,7 @@ function resetAndStartReveal() {
   emittedForNodeKey = '';
   if (effectiveTab.value !== 'history') return;
 
-  if (props.reducedMotion || totalNarrativeChars.value === 0) {
+  if (props.reducedMotion || props.alreadySeenHistory || totalNarrativeChars.value === 0) {
     finishNarrativeReveal();
     return;
   }
@@ -169,6 +286,7 @@ function handleRevealAllClick() {
 watch(
   () => [props.node.id, effectiveTab.value] as const,
   ([, tab]) => {
+    closeAnnotation();
     if (tab === 'history') {
       resetAndStartReveal();
     } else {
@@ -199,13 +317,16 @@ watch(
   },
 );
 
-onBeforeUnmount(() => {
-  clearRevealTimer();
+onMounted(() => {
+  document.addEventListener('click', handleDocumentClick);
+  window.addEventListener('keydown', handleKeydown);
 });
 
-function handleLineClick(idx: number) {
-  emit('jump-line', idx);
-}
+onBeforeUnmount(() => {
+  clearRevealTimer();
+  document.removeEventListener('click', handleDocumentClick);
+  window.removeEventListener('keydown', handleKeydown);
+});
 </script>
 
 <template>
@@ -249,7 +370,16 @@ function handleLineClick(idx: number) {
             解读
           </button>
         </nav>
-        <span class="meta-ordinal" aria-hidden="true">{{ nodeOrdinal }}</span>
+
+        <button
+          type="button"
+          class="meta-ordinal-btn"
+          title="全卷目录"
+          aria-label="打开全卷目录"
+          @click="emit('open-index')"
+        >
+          {{ nodeOrdinal }}
+        </button>
       </div>
     </header>
 
@@ -322,9 +452,15 @@ function handleLineClick(idx: number) {
           v-else-if="effectiveTab === 'poem'"
           :key="`poem-${node.id}-${poem.id}`"
           class="panel panel-poem"
-          :class="{ 'is-long': isLongPoem }"
+          :class="{
+            'is-long': isLongPoem,
+            'is-vertical': useVerticalLayout,
+          }"
         >
-          <header class="poem-header">
+          <header
+            class="poem-header"
+            :class="{ 'is-spoken-intro': isSpokenIntro }"
+          >
             <div class="poem-title-row">
               <h2 class="poem-title">{{ poem.title }}</h2>
               <span class="seal-mark seal-inline" aria-hidden="true">诗</span>
@@ -359,40 +495,100 @@ function handleLineClick(idx: number) {
 
           <div class="hairline hairline-center" aria-hidden="true" />
 
-          <div class="poem-lines" role="list" aria-label="诗句">
+          <div ref="poemLinesRef" class="poem-lines-shell">
             <div
-              v-for="(line, idx) in poem.lines"
-              :key="`${poem.id}-${idx}`"
-              role="listitem"
-              class="poem-line-wrap"
+              class="poem-lines"
+              :class="{ 'vertical-columns': useVerticalLayout }"
+              role="list"
+              aria-label="诗句"
             >
-              <button
-                type="button"
-                class="poem-line"
-                :class="{
-                  'is-active': idx === activeLineIndex,
-                  'is-past': activeLineIndex >= 0 && idx < activeLineIndex,
-                }"
-                :aria-current="idx === activeLineIndex ? 'true' : undefined"
-                :title="`跳至第 ${idx + 1} 句`"
-                @click="handleLineClick(idx)"
+              <div
+                v-for="(parsed, idx) in parsedPoemLines"
+                :key="`${poem.id}-${idx}`"
+                role="listitem"
+                class="poem-line-wrap"
               >
-                <span class="poem-line-text">{{ line.text }}</span>
-                <span
-                  v-if="idx === activeLineIndex"
-                  class="line-progress-track"
-                  aria-hidden="true"
+                <div
+                  role="button"
+                  tabindex="0"
+                  class="poem-line"
+                  :class="{
+                    'is-active': idx === activeLineIndex,
+                    'is-past': activeLineIndex >= 0 && idx < activeLineIndex,
+                  }"
+                  :aria-current="idx === activeLineIndex ? 'true' : undefined"
+                  :title="`跳至第 ${idx + 1} 句`"
+                  @click="handleLineClick(idx)"
+                  @keydown.enter.prevent="handleLineClick(idx)"
+                  @keydown.space.prevent="handleLineClick(idx)"
                 >
+                  <span class="poem-line-text">
+                    <template v-for="(seg, sIdx) in parsed.segments" :key="sIdx">
+                      <span
+                        v-if="seg.annotation"
+                        class="pc-annot-term"
+                        :class="{
+                          'is-open': activeAnnotationKey === `${poem.id}-${idx}-${sIdx}`,
+                        }"
+                        role="button"
+                        tabindex="0"
+                        :aria-label="`注释：${seg.annotation.term}`"
+                        :title="seg.annotation.reading ? `${seg.annotation.term}（${seg.annotation.reading}）` : seg.annotation.term"
+                        @click="handleAnnotClick(idx, sIdx, seg.annotation, $event)"
+                        @keydown.enter.stop.prevent="handleAnnotClick(idx, sIdx, seg.annotation, $event as unknown as MouseEvent)"
+                      >{{ seg.text }}</span>
+                      <template v-else>{{ seg.text }}</template>
+                    </template>
+                  </span>
+
                   <span
-                    class="line-progress-fill"
-                    :style="{ transform: `scaleX(${clampedProgress})` }"
-                  />
-                </span>
-              </button>
+                    v-if="idx === activeLineIndex && !useVerticalLayout"
+                    class="line-progress-track"
+                    aria-hidden="true"
+                  >
+                    <span
+                      class="line-progress-fill"
+                      :style="{ transform: `scaleX(${clampedProgress})` }"
+                    />
+                  </span>
+                </div>
+              </div>
             </div>
+
+            <!-- Restrained floating gloss popover -->
+            <Transition name="gloss-fade">
+              <aside
+                v-if="activeAnnotation"
+                class="gloss-bar"
+                role="note"
+                aria-label="词句注释"
+              >
+                <div class="gloss-head">
+                  <strong class="gloss-term">{{ activeAnnotation.term }}</strong>
+                  <span v-if="activeAnnotation.reading" class="gloss-reading">
+                    {{ activeAnnotation.reading }}
+                  </span>
+                  <button
+                    type="button"
+                    class="gloss-close"
+                    aria-label="关闭注释"
+                    @click="closeAnnotation"
+                  >
+                    ×
+                  </button>
+                </div>
+                <p class="gloss-note">{{ activeAnnotation.note }}</p>
+              </aside>
+            </Transition>
           </div>
 
-          <p class="poem-hint">轻点任意诗句可跳转朗诵</p>
+          <p class="poem-hint">
+            {{
+              poem.annotations && poem.annotations.length > 0
+                ? '轻点虚线词句可看简注 · 轻点诗行跳转朗诵'
+                : '轻点任意诗句可跳转朗诵'
+            }}
+          </p>
         </section>
 
         <!-- INSIGHT -->
@@ -429,7 +625,7 @@ function handleLineClick(idx: number) {
               class="ghost-link"
               @click="emit('advance')"
             >
-              下一章山河
+              {{ nodeIndex >= totalNodes - 1 ? '全卷终 · 回望' : '下一章山河' }}
               <span aria-hidden="true">→</span>
             </button>
           </div>
@@ -501,7 +697,7 @@ function handleLineClick(idx: number) {
 .meta-right {
   display: flex;
   align-items: center;
-  gap: 1.2rem;
+  gap: 1.1rem;
   flex-shrink: 0;
 }
 
@@ -535,17 +731,31 @@ function handleLineClick(idx: number) {
 }
 
 .phase-tab:focus-visible,
+.meta-ordinal-btn:focus-visible,
 .ghost-link:focus-visible,
-.poem-line:focus-visible {
+.poem-line:focus-visible,
+.pc-annot-term:focus-visible {
   outline: 1px solid var(--pc-accent, #9a3b2e);
   outline-offset: 3px;
 }
 
-.meta-ordinal {
+.meta-ordinal-btn {
+  appearance: none;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid transparent;
+  padding: 0.12rem 0.2rem;
   font-family: var(--pc-font-latin, 'Cormorant Garamond', Georgia, serif);
-  font-size: 0.86rem;
+  font-size: 0.88rem;
   letter-spacing: 0.14em;
   color: var(--pc-text-muted, #6f685d);
+  cursor: pointer;
+  transition: color 0.25s ease, border-color 0.25s ease;
+}
+
+.meta-ordinal-btn:hover {
+  color: var(--pc-text-primary, #1f1c18);
+  border-bottom-color: color-mix(in srgb, var(--pc-accent, #9a3b2e) 65%, transparent);
 }
 
 /* Main stage body */
@@ -642,7 +852,6 @@ function handleLineClick(idx: number) {
   margin: 0.8rem 0 0;
   font-family: var(--pc-font-serif, 'Noto Serif SC', 'Songti SC', serif);
   font-size: clamp(0.92rem, 1.5vw, 1.05rem);
-  font-style: normal;
   line-height: 1.7;
   letter-spacing: 0.12em;
   color: var(--pc-text-secondary, #4a453c);
@@ -710,11 +919,6 @@ function handleLineClick(idx: number) {
   color: var(--pc-text-primary, #1f1c18);
 }
 
-.reveal-hint-btn:focus-visible {
-  outline: 1px solid var(--pc-accent, #9a3b2e);
-  outline-offset: 3px;
-}
-
 .ghost-link {
   appearance: none;
   background: transparent;
@@ -744,6 +948,19 @@ function handleLineClick(idx: number) {
   max-width: 48rem;
 }
 
+.poem-header {
+  transition: transform 0.6s ease, opacity 0.6s ease;
+}
+
+.poem-header.is-spoken-intro .poem-title {
+  color: var(--pc-accent, #9a3b2e);
+  text-shadow: 0 0 18px color-mix(in srgb, var(--pc-accent, #9a3b2e) 18%, transparent);
+}
+
+.poem-header.is-spoken-intro .poem-byline {
+  color: var(--pc-text-primary, #1f1c18);
+}
+
 .poem-title-row {
   display: inline-flex;
   align-items: center;
@@ -757,6 +974,7 @@ function handleLineClick(idx: number) {
   font-weight: 400;
   letter-spacing: 0.16em;
   color: var(--pc-text-primary, #1f1c18);
+  transition: color 0.55s ease, text-shadow 0.55s ease;
 }
 
 .poem-subtitle {
@@ -772,6 +990,7 @@ function handleLineClick(idx: number) {
   font-size: 0.92rem;
   letter-spacing: 0.14em;
   color: var(--pc-text-secondary, #4a453c);
+  transition: color 0.55s ease;
 }
 
 .poem-dates {
@@ -819,6 +1038,10 @@ function handleLineClick(idx: number) {
   opacity: 0.85;
 }
 
+.poem-lines-shell {
+  position: relative;
+}
+
 .poem-lines {
   display: flex;
   flex-direction: column;
@@ -830,15 +1053,22 @@ function handleLineClick(idx: number) {
   gap: clamp(0.28rem, 0.85vh, 0.56rem);
 }
 
+.poem-lines.vertical-columns {
+  flex-direction: row-reverse;
+  justify-content: center;
+  align-items: flex-start;
+  gap: clamp(1rem, 2.2vw, 1.85rem);
+  padding: 0.6rem 0;
+  min-height: 13rem;
+}
+
 .poem-line-wrap {
   max-width: 100%;
 }
 
 .poem-line {
   position: relative;
-  appearance: none;
-  background: transparent;
-  border: none;
+  display: inline-block;
   padding: 0.2rem 0.65rem 0.42rem;
   font-family: var(--pc-font-serif, 'Noto Serif SC', 'Songti SC', serif);
   font-size: clamp(1.08rem, 2.25vw, 1.5rem);
@@ -848,10 +1078,21 @@ function handleLineClick(idx: number) {
   color: var(--pc-text-secondary, #4a453c);
   opacity: 0.64;
   cursor: pointer;
+  user-select: none;
   transition:
     opacity 0.45s ease,
     color 0.45s ease,
     transform 0.45s ease;
+}
+
+.vertical-columns .poem-line {
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+  padding: 0.35rem 0.22rem;
+  font-size: clamp(1.1rem, 2.1vw, 1.48rem);
+  letter-spacing: 0.22em;
+  line-height: 1.5;
+  max-height: 22rem;
 }
 
 .panel-poem.is-long .poem-line {
@@ -876,6 +1117,28 @@ function handleLineClick(idx: number) {
   transform: scale(1.02);
 }
 
+.vertical-columns .poem-line.is-active {
+  border-right: 1px solid var(--pc-accent, #9a3b2e);
+  transform: none;
+}
+
+.pc-annot-term {
+  border-bottom: 1px dotted color-mix(in srgb, var(--pc-accent, #9a3b2e) 65%, transparent);
+  cursor: help;
+  transition: color 0.2s ease, border-color 0.2s ease;
+}
+
+.vertical-columns .pc-annot-term {
+  border-bottom: none;
+  border-left: 1px dotted color-mix(in srgb, var(--pc-accent, #9a3b2e) 65%, transparent);
+}
+
+.pc-annot-term:hover,
+.pc-annot-term.is-open {
+  color: var(--pc-accent, #9a3b2e);
+  border-color: var(--pc-accent, #9a3b2e);
+}
+
 .line-progress-track {
   position: absolute;
   left: 0.65rem;
@@ -895,10 +1158,75 @@ function handleLineClick(idx: number) {
   transition: transform 0.14s linear;
 }
 
+/* Floating gloss note */
+.gloss-bar {
+  margin: 1.05rem auto 0;
+  max-width: 30rem;
+  padding: 0.7rem 0.95rem;
+  text-align: left;
+  background: color-mix(in srgb, var(--pc-bg-mid, #eae4d8) 92%, transparent);
+  border: 1px solid color-mix(in srgb, var(--pc-text-primary, #1f1c18) 18%, transparent);
+  color: var(--pc-text-primary, #1f1c18);
+}
+
+.gloss-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.55rem;
+  margin-bottom: 0.28rem;
+}
+
+.gloss-term {
+  font-family: var(--pc-font-serif, 'Noto Serif SC', 'Songti SC', serif);
+  font-size: 0.88rem;
+  font-weight: 500;
+  color: var(--pc-accent, #9a3b2e);
+  letter-spacing: 0.08em;
+}
+
+.gloss-reading {
+  font-size: 0.76rem;
+  color: var(--pc-text-muted, #6f685d);
+  letter-spacing: 0.04em;
+}
+
+.gloss-close {
+  margin-left: auto;
+  appearance: none;
+  background: transparent;
+  border: none;
+  color: var(--pc-text-muted, #6f685d);
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.gloss-close:hover {
+  color: var(--pc-text-primary, #1f1c18);
+}
+
+.gloss-note {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.72;
+  color: var(--pc-text-secondary, #4a453c);
+}
+
+.gloss-fade-enter-active,
+.gloss-fade-leave-active {
+  transition: opacity 0.22s ease, transform 0.22s ease;
+}
+
+.gloss-fade-enter-from,
+.gloss-fade-leave-to {
+  opacity: 0;
+  transform: translateY(4px);
+}
+
 .poem-hint {
-  margin: 1.35rem 0 0;
+  margin: 1.25rem 0 0;
   font-size: 0.7rem;
-  letter-spacing: 0.18em;
+  letter-spacing: 0.16em;
   color: var(--pc-text-muted, #6f685d);
   opacity: 0.65;
 }
@@ -997,10 +1325,6 @@ function handleLineClick(idx: number) {
     display: none;
   }
 
-  .meta-ordinal {
-    display: none;
-  }
-
   .insight-grid {
     grid-template-columns: 1fr;
     gap: 1.4rem;
@@ -1020,6 +1344,27 @@ function handleLineClick(idx: number) {
   .panel-poem.is-long .poem-line {
     font-size: 0.92rem;
     letter-spacing: 0.05em;
+  }
+}
+
+/* Graceful fallback to horizontal on narrow mobile */
+@media (max-width: 559px) {
+  .poem-lines.vertical-columns {
+    flex-direction: column;
+    align-items: center;
+    gap: 0.45rem;
+    min-height: 0;
+  }
+
+  .vertical-columns .poem-line {
+    writing-mode: horizontal-tb;
+    text-orientation: mixed;
+    max-height: none;
+    letter-spacing: 0.08em;
+  }
+
+  .vertical-columns .poem-line.is-active {
+    border-right: none;
   }
 }
 </style>

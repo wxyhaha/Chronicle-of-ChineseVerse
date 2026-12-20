@@ -75,12 +75,21 @@ export class AudioManager {
     }
   }
 
-  transitionToScene(musicPreset: MusicPreset, ambientPreset: AmbientPreset, crossfadeSec?: number): void {
+  transitionToScene(
+    musicPreset: MusicPreset,
+    ambientPreset: AmbientPreset,
+    crossfadeSec?: number,
+    musicUrl?: string,
+  ): void {
     const musicFade = crossfadeSec ?? 6.0;
     const ambientFade = crossfadeSec !== undefined ? Math.max(2.0, crossfadeSec * 0.6) : 3.5;
 
-    this.music.setPreset(musicPreset, musicFade);
+    this.music.setPreset(musicPreset, musicFade, musicUrl);
     this.ambient.setPreset(ambientPreset, ambientFade);
+  }
+
+  preloadPoemAudio(url?: string): void {
+    this.recitation.preloadAudio(url);
   }
 
   async playPoem(

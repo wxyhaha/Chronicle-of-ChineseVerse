@@ -2,18 +2,28 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import type { AudioStatus, AudioVolumes, PlaybackPhase } from '../types/poetic';
 
-const props = defineProps<{
-  isPlaying: boolean;
-  canPrev: boolean;
-  canNext: boolean;
-  autoPlay: boolean;
-  reducedMotion: boolean;
-  muted: boolean;
-  volumes: AudioVolumes;
-  speechRate: number;
-  phase: PlaybackPhase;
-  audioStatus: AudioStatus;
-}>();
+const props = withDefaults(
+  defineProps<{
+    isPlaying: boolean;
+    canPrev: boolean;
+    canNext: boolean;
+    autoPlay: boolean;
+    reducedMotion: boolean;
+    verticalPoem?: boolean;
+    lineIndex?: number;
+    totalLines?: number;
+    muted: boolean;
+    volumes: AudioVolumes;
+    speechRate: number;
+    phase: PlaybackPhase;
+    audioStatus: AudioStatus;
+  }>(),
+  {
+    verticalPoem: false,
+    lineIndex: -1,
+    totalLines: 0,
+  },
+);
 
 const emit = defineEmits<{
   (e: 'toggle-play'): void;
@@ -22,6 +32,7 @@ const emit = defineEmits<{
   (e: 'replay-poem'): void;
   (e: 'toggle-autoplay'): void;
   (e: 'toggle-reduced-motion'): void;
+  (e: 'toggle-vertical-poem'): void;
   (e: 'toggle-mute'): void;
   (e: 'update-volume', key: keyof AudioVolumes, value: number): void;
   (e: 'update-speech-rate', value: number): void;
@@ -35,6 +46,9 @@ const phaseLabel = computed(() => {
     case 'history':
       return '历史';
     case 'poem':
+      if (props.lineIndex >= 0 && props.totalLines > 0) {
+        return `吟诵 ${props.lineIndex + 1}/${props.totalLines}`;
+      }
       return '吟诵';
     case 'insight':
       return '解读';
@@ -159,8 +173,18 @@ defineExpose({ closeMixer });
       </button>
     </div>
 
-    <!-- Right: mode, audio mixer, reduced motion -->
+    <!-- Right: mode, layout, audio mixer, reduced motion -->
     <div class="ctrl-right">
+      <button
+        type="button"
+        class="ctrl-text-btn hide-sm"
+        :class="{ active: verticalPoem }"
+        :title="verticalPoem ? '切换为横排诗句' : '切换为古典竖排（短诗）'"
+        @click="emit('toggle-vertical-poem')"
+      >
+        {{ verticalPoem ? '竖排' : '横排' }}
+      </button>
+
       <button
         type="button"
         class="ctrl-text-btn hide-sm"
@@ -181,14 +205,14 @@ defineExpose({ closeMixer });
         静景
       </button>
 
-      <!-- Audio Mixer Popover -->
+      <!-- Audio Mixer & Settings Popover -->
       <div ref="mixerRef" class="mixer-anchor">
         <button
           type="button"
           class="ctrl-btn"
           :class="{ active: mixerOpen }"
-          :title="muted ? '音频（已静音）' : '音轨与语速'"
-          aria-label="打开音频混音面板"
+          :title="muted ? '音频（已静音）' : '音轨、语速与阅读设置'"
+          aria-label="打开音频与设置面板"
           :aria-expanded="mixerOpen"
           @click.stop="toggleMixer"
         >
@@ -208,7 +232,7 @@ defineExpose({ closeMixer });
             v-if="mixerOpen"
             class="mixer-popover"
             role="dialog"
-            aria-label="音频设置"
+            aria-label="音频与阅读设置"
           >
             <div class="mixer-head">
               <span>音轨</span>
@@ -282,7 +306,7 @@ defineExpose({ closeMixer });
                 :class="{ active: autoPlay }"
                 @click="emit('toggle-autoplay')"
               >
-                {{ autoPlay ? '自动播放' : '手动浏览' }}
+                {{ autoPlay ? '自动' : '手动' }}
               </button>
               <button
                 type="button"
@@ -290,7 +314,15 @@ defineExpose({ closeMixer });
                 :class="{ active: reducedMotion }"
                 @click="emit('toggle-reduced-motion')"
               >
-                {{ reducedMotion ? '已开静景' : '减弱动效' }}
+                静景
+              </button>
+              <button
+                type="button"
+                class="ctrl-text-btn"
+                :class="{ active: verticalPoem }"
+                @click="emit('toggle-vertical-poem')"
+              >
+                {{ verticalPoem ? '竖排' : '横排' }}
               </button>
             </div>
           </div>
@@ -307,7 +339,7 @@ defineExpose({ closeMixer });
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
   gap: 0.75rem;
-  padding: 0.55rem clamp(1.25rem, 4.5vw, 4rem) clamp(0.65rem, 1.8vh, 1rem);
+  padding: 0.55rem clamp(1rem, 3.8vw, 3.5rem) clamp(0.65rem, 1.8vh, 1rem);
   color: var(--pc-text-secondary, #4a453c);
 }
 
@@ -317,9 +349,10 @@ defineExpose({ closeMixer });
   gap: 0.48rem;
   font-family: var(--pc-font-serif, 'Noto Serif SC', 'Songti SC', serif);
   font-size: 0.74rem;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.12em;
   color: var(--pc-text-muted, #6f685d);
   min-width: 0;
+  white-space: nowrap;
 }
 
 .status-dot {
@@ -430,7 +463,7 @@ defineExpose({ closeMixer });
   position: absolute;
   right: 0;
   bottom: calc(100% + 0.75rem);
-  width: 15.5rem;
+  width: 15.8rem;
   padding: 1rem 1.05rem 0.9rem;
   background: color-mix(in srgb, var(--pc-bg-mid, #eae4d8) 95%, transparent);
   border: 1px solid color-mix(in srgb, var(--pc-text-primary, #1f1c18) 20%, transparent);
@@ -520,9 +553,10 @@ defineExpose({ closeMixer });
 }
 
 .mixer-mobile-toggles {
-  display: none;
+  display: flex;
   justify-content: space-between;
-  padding-top: 0.45rem;
+  gap: 0.5rem;
+  padding-top: 0.5rem;
   border-top: 1px solid color-mix(in srgb, var(--pc-text-primary, #1f1c18) 12%, transparent);
 }
 
@@ -544,10 +578,6 @@ defineExpose({ closeMixer });
 
   .ctrl-center {
     gap: 0.35rem;
-  }
-
-  .mixer-mobile-toggles {
-    display: flex;
   }
 }
 </style>

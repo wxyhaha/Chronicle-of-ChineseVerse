@@ -39,6 +39,24 @@ export class RecitationEngine {
   // HTMLAudio state
   private audioEl: HTMLAudioElement | null = null;
   private rafId: number | null = null;
+  private preloadedUrls: Set<string> = new Set();
+  private preloadCache: Map<string, HTMLAudioElement> = new Map();
+
+  /**
+   * Lightweight metadata preload for upcoming poem recitation MP3s.
+   */
+  preloadAudio(url?: string): void {
+    if (!url || typeof window === 'undefined' || this.preloadedUrls.has(url)) return;
+    this.preloadedUrls.add(url);
+    try {
+      const audio = new Audio();
+      audio.preload = 'metadata';
+      audio.src = url;
+      this.preloadCache.set(url, audio);
+    } catch {
+      // Ignore preload errors in restricted environments
+    }
+  }
 
   // Speech / Timer state
   private currentUtterance: SpeechSynthesisUtterance | null = null;
@@ -169,13 +187,16 @@ export class RecitationEngine {
         this.audioEl = audio;
         this.setMode('audio');
 
+        const introSec = (poem as PoemEntry & { introDurationSec?: number }).introDurationSec ?? 0;
         const targetStart = poem.lines[startIndex]?.startSec;
-        if (typeof targetStart === 'number' && Number.isFinite(targetStart)) {
+        if (startIndex > 0 && typeof targetStart === 'number' && Number.isFinite(targetStart)) {
           try {
             audio.currentTime = Math.max(0, targetStart);
           } catch {
             // Ignore seek failure before metadata ready
           }
+        } else if (startIndex === 0 && introSec > 0) {
+          this.currentIndex = -1;
         }
 
         audio.onended = () => {
@@ -234,28 +255,37 @@ export class RecitationEngine {
       let start = 0;
       let end = totalDur;
 
-      const hasTimestamps = lines.some((l) => typeof l.startSec === 'number');
-      if (hasTimestamps) {
-        for (let i = 0; i < lines.length; i++) {
-          const s = lines[i].startSec ?? (i / lines.length) * totalDur;
-          const e = lines[i].endSec ?? lines[i + 1]?.startSec ?? totalDur;
-          if (t >= s && t < e) {
-            idx = i;
-            start = s;
-            end = e;
-            break;
-          }
-          if (t >= s) {
-            idx = i;
-            start = s;
-            end = e;
-          }
-        }
+      const introSec = (this.poem as PoemEntry & { introDurationSec?: number }).introDurationSec ?? 0;
+      const firstLineStart = lines[0]?.startSec ?? introSec;
+
+      if (introSec > 0 && t < firstLineStart) {
+        idx = -1;
+        start = 0;
+        end = Math.max(0.05, firstLineStart);
       } else {
-        const seg = totalDur / Math.max(1, lines.length);
-        idx = Math.min(lines.length - 1, Math.floor(t / seg));
-        start = idx * seg;
-        end = start + seg;
+        const hasTimestamps = lines.some((l) => typeof l.startSec === 'number');
+        if (hasTimestamps) {
+          for (let i = 0; i < lines.length; i++) {
+            const s = lines[i].startSec ?? (i / lines.length) * totalDur;
+            const e = lines[i].endSec ?? lines[i + 1]?.startSec ?? totalDur;
+            if (t >= s && t < e) {
+              idx = i;
+              start = s;
+              end = e;
+              break;
+            }
+            if (t >= s) {
+              idx = i;
+              start = s;
+              end = e;
+            }
+          }
+        } else {
+          const seg = totalDur / Math.max(1, lines.length);
+          idx = Math.min(lines.length - 1, Math.floor(t / seg));
+          start = idx * seg;
+          end = start + seg;
+        }
       }
 
       if (idx !== this.currentIndex) {
@@ -639,6 +669,15 @@ export class RecitationEngine {
 
   dispose(): void {
     this.stop();
+    this.preloadCache.forEach((audio) => {
+      try {
+        audio.src = '';
+      } catch {
+        // Ignore
+      }
+    });
+    this.preloadCache.clear();
+    this.preloadedUrls.clear();
     this.poem = null;
     this.callbacks = {};
   }
