@@ -1,7 +1,6 @@
-// Auto-generated recitation audio manifest (edge-tts zh-CN-YunxiNeural, rate -16%).
-// Provides pre-rendered Mandarin MP3 recitation tracks (with spoken title + author intro)
-// and exact line-by-line timings so playback works reliably in every browser and webview
-// without relying solely on Web Speech API.
+// Auto-generated recitation audio manifest (MiniMax speech-2.8-hd, whole-poem synthesis).
+// Includes spoken title + author intro (introDurationSec) and exact per-line timings
+// derived from MiniMax subtitle timestamps.
 
 export interface RecitationLineTiming {
   startSec: number;
@@ -17,677 +16,677 @@ export interface RecitationManifestEntry {
 export const RECITATION_MANIFEST: Record<string, RecitationManifestEntry> = {
   "shijing-jianjia": {
     "audioUrl": "/audio/recitations/shijing-jianjia.mp3",
-    "introDurationSec": 1.872,
+    "introDurationSec": 1.888,
     "timings": [
       {
-        "startSec": 1.872,
-        "endSec": 5.688
+        "startSec": 1.888,
+        "endSec": 5.387
       },
       {
-        "startSec": 5.688,
-        "endSec": 9.312
+        "startSec": 6.007,
+        "endSec": 9.262
       },
       {
-        "startSec": 9.312,
-        "endSec": 13.032
+        "startSec": 9.882,
+        "endSec": 13.242
       },
       {
-        "startSec": 13.032,
-        "endSec": 16.944
+        "startSec": 13.862,
+        "endSec": 17.686
       },
       {
-        "startSec": 16.944,
-        "endSec": 20.52
+        "startSec": 18.306,
+        "endSec": 21.805
       },
       {
-        "startSec": 20.52,
-        "endSec": 24.24
+        "startSec": 22.425,
+        "endSec": 25.541
       },
       {
-        "startSec": 24.24,
-        "endSec": 28.056
+        "startSec": 26.161,
+        "endSec": 29.66
       },
       {
-        "startSec": 28.056,
-        "endSec": 32.112
+        "startSec": 30.328,
+        "endSec": 33.92
       },
       {
-        "startSec": 32.112,
-        "endSec": 35.88
+        "startSec": 34.54,
+        "endSec": 37.795
       },
       {
-        "startSec": 35.88,
-        "endSec": 39.456
+        "startSec": 38.415,
+        "endSec": 41.775
       },
       {
-        "startSec": 39.456,
-        "endSec": 43.152
+        "startSec": 42.395,
+        "endSec": 45.894
       },
       {
-        "startSec": 43.152,
-        "endSec": 47.064
+        "startSec": 46.514,
+        "endSec": 50.199
       }
     ]
   },
   "quyuan-guoshang": {
     "audioUrl": "/audio/recitations/quyuan-guoshang.mp3",
-    "introDurationSec": 3.504,
+    "introDurationSec": 4.419,
     "timings": [
       {
-        "startSec": 3.504,
-        "endSec": 8.376
+        "startSec": 4.419,
+        "endSec": 10.553
       },
       {
-        "startSec": 8.376,
-        "endSec": 13.608
+        "startSec": 11.073,
+        "endSec": 17.208
       },
       {
-        "startSec": 13.608,
-        "endSec": 18.624
+        "startSec": 17.728,
+        "endSec": 24.315
       },
       {
-        "startSec": 18.624,
-        "endSec": 23.304
+        "startSec": 24.835,
+        "endSec": 30.877
       },
       {
-        "startSec": 23.304,
-        "endSec": 28.344
+        "startSec": 31.452,
+        "endSec": 37.076
       },
       {
-        "startSec": 28.344,
-        "endSec": 33.192
+        "startSec": 37.596,
+        "endSec": 43.637
       },
       {
-        "startSec": 33.192,
-        "endSec": 38.352
+        "startSec": 44.157,
+        "endSec": 50.199
       },
       {
-        "startSec": 38.352,
-        "endSec": 43.464
+        "startSec": 50.719,
+        "endSec": 56.761
       },
       {
-        "startSec": 43.464,
-        "endSec": 48.768
+        "startSec": 57.281,
+        "endSec": 64.1
       }
     ]
   },
   "yuefu-shiwu-congjunzheng": {
     "audioUrl": "/audio/recitations/yuefu-shiwu-congjunzheng.mp3",
-    "introDurationSec": 2.616,
+    "introDurationSec": 3.711,
     "timings": [
       {
-        "startSec": 2.616,
-        "endSec": 6.624
+        "startSec": 3.711,
+        "endSec": 8.138
       },
       {
-        "startSec": 6.624,
-        "endSec": 10.92
+        "startSec": 8.758,
+        "endSec": 12.745
       },
       {
-        "startSec": 10.92,
-        "endSec": 15.336
+        "startSec": 13.365,
+        "endSec": 18.339
       },
       {
-        "startSec": 15.336,
-        "endSec": 19.632
+        "startSec": 18.959,
+        "endSec": 23.839
       },
       {
-        "startSec": 19.632,
-        "endSec": 24.0
+        "startSec": 24.459,
+        "endSec": 30.259
       },
       {
-        "startSec": 24.0,
-        "endSec": 28.296
+        "startSec": 30.879,
+        "endSec": 35.539
       },
       {
-        "startSec": 28.296,
-        "endSec": 32.16
+        "startSec": 36.196,
+        "endSec": 39.997
       },
       {
-        "startSec": 32.16,
-        "endSec": 36.288
+        "startSec": 40.617,
+        "endSec": 44.917
       }
     ]
   },
   "gushi-xingxing-chong-xingxing": {
     "audioUrl": "/audio/recitations/gushi-xingxing-chong-xingxing.mp3",
-    "introDurationSec": 2.496,
+    "introDurationSec": 3.478,
     "timings": [
       {
-        "startSec": 2.496,
-        "endSec": 6.696
+        "startSec": 3.478,
+        "endSec": 8.765
       },
       {
-        "startSec": 6.696,
-        "endSec": 10.608
+        "startSec": 9.385,
+        "endSec": 13.407
       },
       {
-        "startSec": 10.608,
-        "endSec": 14.712
+        "startSec": 14.027,
+        "endSec": 19.395
       },
       {
-        "startSec": 14.712,
-        "endSec": 18.768
+        "startSec": 20.015,
+        "endSec": 24.015
       },
       {
-        "startSec": 18.768,
-        "endSec": 22.56
+        "startSec": 24.635,
+        "endSec": 29.035
       },
       {
-        "startSec": 22.56,
-        "endSec": 26.616
+        "startSec": 29.655,
+        "endSec": 33.77
       },
       {
-        "startSec": 26.616,
-        "endSec": 30.48
+        "startSec": 34.432,
+        "endSec": 38.86
       },
       {
-        "startSec": 30.48,
-        "endSec": 34.44
+        "startSec": 39.48,
+        "endSec": 44.14
       }
     ]
   },
   "caocao-guancanghai": {
     "audioUrl": "/audio/recitations/caocao-guancanghai.mp3",
-    "introDurationSec": 3.144,
+    "introDurationSec": 3.223,
     "timings": [
       {
-        "startSec": 3.144,
-        "endSec": 6.936
+        "startSec": 3.223,
+        "endSec": 6.792
       },
       {
-        "startSec": 6.936,
-        "endSec": 11.016
+        "startSec": 7.312,
+        "endSec": 10.695
       },
       {
-        "startSec": 11.016,
-        "endSec": 14.688
+        "startSec": 11.215,
+        "endSec": 14.133
       },
       {
-        "startSec": 14.688,
-        "endSec": 18.408
+        "startSec": 14.653,
+        "endSec": 18.536
       },
       {
-        "startSec": 18.408,
-        "endSec": 22.032
+        "startSec": 19.056,
+        "endSec": 21.788
       },
       {
-        "startSec": 22.032,
-        "endSec": 25.968
+        "startSec": 22.308,
+        "endSec": 25.552
       },
       {
-        "startSec": 25.968,
-        "endSec": 29.544
+        "startSec": 26.072,
+        "endSec": 29.316
       }
     ]
   },
   "taoyuanming-yinjiu-5": {
     "audioUrl": "/audio/recitations/taoyuanming-yinjiu-5.mp3",
-    "introDurationSec": 4.2,
+    "introDurationSec": 4.163,
     "timings": [
       {
-        "startSec": 4.2,
-        "endSec": 8.568
+        "startSec": 4.163,
+        "endSec": 8.138
       },
       {
-        "startSec": 8.568,
-        "endSec": 13.536
+        "startSec": 8.758,
+        "endSec": 13.384
       },
       {
-        "startSec": 13.536,
-        "endSec": 18.144
+        "startSec": 14.004,
+        "endSec": 18.629
       },
       {
-        "startSec": 18.144,
-        "endSec": 22.296
+        "startSec": 19.249,
+        "endSec": 24.118
       },
       {
-        "startSec": 22.296,
-        "endSec": 26.664
+        "startSec": 24.738,
+        "endSec": 28.62
       }
     ]
   },
   "chen-ziang-youzhoutai": {
     "audioUrl": "/audio/recitations/chen-ziang-youzhoutai.mp3",
-    "introDurationSec": 3.576,
+    "introDurationSec": 3.815,
     "timings": [
       {
-        "startSec": 3.576,
-        "endSec": 6.072
+        "startSec": 3.815,
+        "endSec": 6.107
       },
       {
-        "startSec": 6.072,
-        "endSec": 8.688
+        "startSec": 6.727,
+        "endSec": 8.438
       },
       {
-        "startSec": 8.688,
-        "endSec": 11.52
+        "startSec": 9.058,
+        "endSec": 11.686
       },
       {
-        "startSec": 11.52,
-        "endSec": 14.472
+        "startSec": 12.306,
+        "endSec": 14.459
       }
     ]
   },
   "wang-wei-shanju-qiuming": {
     "audioUrl": "/audio/recitations/wang-wei-shanju-qiuming.mp3",
-    "introDurationSec": 3.552,
+    "introDurationSec": 3.78,
     "timings": [
       {
-        "startSec": 3.552,
-        "endSec": 5.976
+        "startSec": 3.78,
+        "endSec": 5.805
       },
       {
-        "startSec": 5.976,
-        "endSec": 8.856
+        "startSec": 6.425,
+        "endSec": 8.357
       },
       {
-        "startSec": 8.856,
-        "endSec": 11.424
+        "startSec": 8.977,
+        "endSec": 11.094
       },
       {
-        "startSec": 11.424,
-        "endSec": 14.064
+        "startSec": 11.714,
+        "endSec": 14.075
       },
       {
-        "startSec": 14.064,
-        "endSec": 16.752
+        "startSec": 14.695,
+        "endSec": 16.488
       },
       {
-        "startSec": 16.752,
-        "endSec": 19.56
+        "startSec": 17.108,
+        "endSec": 19.04
       },
       {
-        "startSec": 19.56,
-        "endSec": 21.984
+        "startSec": 19.66,
+        "endSec": 22.021
       },
       {
-        "startSec": 21.984,
-        "endSec": 24.792
+        "startSec": 22.641,
+        "endSec": 24.758
       }
     ]
   },
   "du-fu-chunwang": {
     "audioUrl": "/audio/recitations/du-fu-chunwang.mp3",
-    "introDurationSec": 3.0,
+    "introDurationSec": 2.898,
     "timings": [
       {
-        "startSec": 3.0,
-        "endSec": 5.568
+        "startSec": 2.898,
+        "endSec": 4.946
       },
       {
-        "startSec": 5.568,
-        "endSec": 8.304
+        "startSec": 5.566,
+        "endSec": 7.857
       },
       {
-        "startSec": 8.304,
-        "endSec": 10.8
+        "startSec": 8.477,
+        "endSec": 10.525
       },
       {
-        "startSec": 10.8,
-        "endSec": 13.32
+        "startSec": 11.145,
+        "endSec": 13.53
       },
       {
-        "startSec": 13.32,
-        "endSec": 15.888
+        "startSec": 14.15,
+        "endSec": 16.871
       },
       {
-        "startSec": 15.888,
-        "endSec": 18.528
+        "startSec": 17.491,
+        "endSec": 19.875
       },
       {
-        "startSec": 18.528,
-        "endSec": 21.288
+        "startSec": 20.495,
+        "endSec": 22.543
       },
       {
-        "startSec": 21.288,
-        "endSec": 23.856
+        "startSec": 23.163,
+        "endSec": 25.316
       }
     ]
   },
   "du-mu-bo-qinhuai": {
     "audioUrl": "/audio/recitations/du-mu-bo-qinhuai.mp3",
-    "introDurationSec": 2.928,
+    "introDurationSec": 3.142,
     "timings": [
       {
-        "startSec": 2.928,
-        "endSec": 6.0
+        "startSec": 3.142,
+        "endSec": 6.2
       },
       {
-        "startSec": 6.0,
-        "endSec": 9.264
+        "startSec": 6.82,
+        "endSec": 9.12
       },
       {
-        "startSec": 9.264,
-        "endSec": 12.24
+        "startSec": 9.74,
+        "endSec": 12.124
       },
       {
-        "startSec": 12.24,
-        "endSec": 15.288
+        "startSec": 12.744,
+        "endSec": 15.644
       }
     ]
   },
   "li-yu-yumeiren": {
     "audioUrl": "/audio/recitations/li-yu-yumeiren.mp3",
-    "introDurationSec": 5.064,
+    "introDurationSec": 6.218,
     "timings": [
       {
-        "startSec": 5.064,
-        "endSec": 8.04
+        "startSec": 6.218,
+        "endSec": 9.172
       },
       {
-        "startSec": 8.04,
-        "endSec": 10.536
+        "startSec": 9.792,
+        "endSec": 11.932
       },
       {
-        "startSec": 10.536,
-        "endSec": 13.608
+        "startSec": 12.552,
+        "endSec": 15.866
       },
       {
-        "startSec": 13.608,
-        "endSec": 17.136
+        "startSec": 16.486,
+        "endSec": 20.821
       },
       {
-        "startSec": 17.136,
-        "endSec": 19.968
+        "startSec": 21.441,
+        "endSec": 24.741
       },
       {
-        "startSec": 19.968,
-        "endSec": 22.56
+        "startSec": 25.361,
+        "endSec": 27.362
       },
       {
-        "startSec": 22.56,
-        "endSec": 25.488
+        "startSec": 27.982,
+        "endSec": 30.843
       },
       {
-        "startSec": 25.488,
-        "endSec": 29.28
+        "startSec": 31.463,
+        "endSec": 36.436
       }
     ]
   },
   "su-shi-chibi-huaigu": {
     "audioUrl": "/audio/recitations/su-shi-chibi-huaigu.mp3",
-    "introDurationSec": 4.44,
+    "introDurationSec": 4.639,
     "timings": [
       {
-        "startSec": 4.44,
-        "endSec": 9.936
+        "startSec": 4.639,
+        "endSec": 9.485
       },
       {
-        "startSec": 9.936,
-        "endSec": 14.976
+        "startSec": 10.005,
+        "endSec": 14.758
       },
       {
-        "startSec": 14.976,
-        "endSec": 20.496
+        "startSec": 15.278,
+        "endSec": 20.774
       },
       {
-        "startSec": 20.496,
-        "endSec": 24.624
+        "startSec": 21.294,
+        "endSec": 25.501
       },
       {
-        "startSec": 24.624,
-        "endSec": 30.48
+        "startSec": 26.088,
+        "endSec": 31.259
       },
       {
-        "startSec": 30.48,
-        "endSec": 35.904
+        "startSec": 31.779,
+        "endSec": 37.496
       },
       {
-        "startSec": 35.904,
-        "endSec": 41.112
+        "startSec": 38.016,
+        "endSec": 44.15
       },
       {
-        "startSec": 41.112,
-        "endSec": 45.336
+        "startSec": 44.67,
+        "endSec": 48.877
       }
     ]
   },
   "xin-qiji-pozhenzi": {
     "audioUrl": "/audio/recitations/xin-qiji-pozhenzi.mp3",
-    "introDurationSec": 6.6,
+    "introDurationSec": 7.53,
     "timings": [
       {
-        "startSec": 6.6,
-        "endSec": 11.352
+        "startSec": 7.53,
+        "endSec": 13.154
       },
       {
-        "startSec": 11.352,
-        "endSec": 15.96
+        "startSec": 13.674,
+        "endSec": 19.391
       },
       {
-        "startSec": 15.96,
-        "endSec": 18.6
+        "startSec": 19.911,
+        "endSec": 22.191
       },
       {
-        "startSec": 18.6,
-        "endSec": 23.328
+        "startSec": 22.711,
+        "endSec": 27.243
       },
       {
-        "startSec": 23.328,
-        "endSec": 28.92
+        "startSec": 27.763,
+        "endSec": 35.0
       },
       {
-        "startSec": 28.92,
-        "endSec": 31.44
+        "startSec": 35.592,
+        "endSec": 37.326
       }
     ]
   },
   "ma-zhiyuan-tianjingsha": {
     "audioUrl": "/audio/recitations/ma-zhiyuan-tianjingsha.mp3",
-    "introDurationSec": 4.224,
+    "introDurationSec": 5.15,
     "timings": [
       {
-        "startSec": 4.224,
-        "endSec": 6.96
+        "startSec": 5.15,
+        "endSec": 7.604
       },
       {
-        "startSec": 6.96,
-        "endSec": 9.792
+        "startSec": 8.224,
+        "endSec": 10.853
       },
       {
-        "startSec": 9.792,
-        "endSec": 12.576
+        "startSec": 11.473,
+        "endSec": 14.02
       },
       {
-        "startSec": 12.576,
-        "endSec": 14.904
+        "startSec": 14.64,
+        "endSec": 16.467
       },
       {
-        "startSec": 14.904,
-        "endSec": 17.808
+        "startSec": 17.087,
+        "endSec": 19.855
       }
     ]
   },
   "yuqian-shihuiyin": {
     "audioUrl": "/audio/recitations/yuqian-shihuiyin.mp3",
-    "introDurationSec": 3.24,
+    "introDurationSec": 3.13,
     "timings": [
       {
-        "startSec": 3.24,
-        "endSec": 6.504
+        "startSec": 3.13,
+        "endSec": 6.374
       },
       {
-        "startSec": 6.504,
-        "endSec": 9.84
+        "startSec": 6.894,
+        "endSec": 10.045
       },
       {
-        "startSec": 9.84,
-        "endSec": 12.672
+        "startSec": 10.565,
+        "endSec": 13.715
       },
       {
-        "startSec": 12.672,
-        "endSec": 15.552
+        "startSec": 14.235,
+        "endSec": 17.247
       }
     ]
   },
   "yangshen-linjiangxian": {
     "audioUrl": "/audio/recitations/yangshen-linjiangxian.mp3",
-    "introDurationSec": 5.232,
+    "introDurationSec": 6.787,
     "timings": [
       {
-        "startSec": 5.232,
-        "endSec": 8.448
+        "startSec": 6.787,
+        "endSec": 10.193
       },
       {
-        "startSec": 8.448,
-        "endSec": 11.28
+        "startSec": 10.813,
+        "endSec": 13.477
       },
       {
-        "startSec": 11.28,
-        "endSec": 14.4
+        "startSec": 14.097,
+        "endSec": 17.503
       },
       {
-        "startSec": 14.4,
-        "endSec": 16.824
+        "startSec": 18.123,
+        "endSec": 20.554
       },
       {
-        "startSec": 16.824,
-        "endSec": 19.32
+        "startSec": 21.174,
+        "endSec": 23.268
       },
       {
-        "startSec": 19.32,
-        "endSec": 22.224
+        "startSec": 23.888,
+        "endSec": 26.969
       },
       {
-        "startSec": 22.224,
-        "endSec": 25.032
+        "startSec": 27.589,
+        "endSec": 30.02
       },
       {
-        "startSec": 25.032,
-        "endSec": 27.984
+        "startSec": 30.64,
+        "endSec": 33.628
       },
       {
-        "startSec": 27.984,
-        "endSec": 30.36
+        "startSec": 34.248,
+        "endSec": 36.25
       },
       {
-        "startSec": 30.36,
-        "endSec": 32.784
+        "startSec": 36.87,
+        "endSec": 38.639
       }
     ]
   },
   "nalan-changxiangsi": {
     "audioUrl": "/audio/recitations/nalan-changxiangsi.mp3",
-    "introDurationSec": 4.584,
+    "introDurationSec": 6.044,
     "timings": [
       {
-        "startSec": 4.584,
-        "endSec": 6.816
+        "startSec": 6.044,
+        "endSec": 7.732
       },
       {
-        "startSec": 6.816,
-        "endSec": 8.904
+        "startSec": 8.352,
+        "endSec": 9.959
       },
       {
-        "startSec": 8.904,
-        "endSec": 12.048
+        "startSec": 10.579,
+        "endSec": 14.38
       },
       {
-        "startSec": 12.048,
-        "endSec": 14.736
+        "startSec": 15.0,
+        "endSec": 18.081
       },
       {
-        "startSec": 14.736,
-        "endSec": 16.776
+        "startSec": 18.701,
+        "endSec": 20.075
       },
       {
-        "startSec": 16.776,
-        "endSec": 18.864
+        "startSec": 20.695,
+        "endSec": 22.07
       },
       {
-        "startSec": 18.864,
-        "endSec": 21.864
+        "startSec": 22.69,
+        "endSec": 25.864
       },
       {
-        "startSec": 21.864,
-        "endSec": 24.408
+        "startSec": 26.484,
+        "endSec": 28.799
       }
     ]
   },
   "gongzizhen-jihaizashi-5": {
     "audioUrl": "/audio/recitations/gongzizhen-jihaizashi-5.mp3",
-    "introDurationSec": 4.296,
+    "introDurationSec": 5.15,
     "timings": [
       {
-        "startSec": 4.296,
-        "endSec": 7.464
+        "startSec": 5.15,
+        "endSec": 8.046
       },
       {
-        "startSec": 7.464,
-        "endSec": 10.512
+        "startSec": 8.666,
+        "endSec": 12.211
       },
       {
-        "startSec": 10.512,
-        "endSec": 13.32
+        "startSec": 12.831,
+        "endSec": 14.831
       },
       {
-        "startSec": 13.32,
-        "endSec": 16.368
+        "startSec": 15.451,
+        "endSec": 18.764
       }
     ]
   },
   "luxun-zitixiaoxiang": {
     "audioUrl": "/audio/recitations/luxun-zitixiaoxiang.mp3",
-    "introDurationSec": 3.12,
+    "introDurationSec": 3.769,
     "timings": [
       {
-        "startSec": 3.12,
-        "endSec": 6.0
+        "startSec": 3.769,
+        "endSec": 7.244
       },
       {
-        "startSec": 6.0,
-        "endSec": 9.072
+        "startSec": 7.764,
+        "endSec": 11.008
       },
       {
-        "startSec": 9.072,
-        "endSec": 11.88
+        "startSec": 11.528,
+        "endSec": 14.54
       },
       {
-        "startSec": 11.88,
-        "endSec": 14.616
+        "startSec": 15.06,
+        "endSec": 18.071
       }
     ]
   },
   "xuzhimo-zaibiekangqiao-excerpt": {
     "audioUrl": "/audio/recitations/xuzhimo-zaibiekangqiao-excerpt.mp3",
-    "introDurationSec": 3.648,
+    "introDurationSec": 4.639,
     "timings": [
       {
-        "startSec": 3.648,
-        "endSec": 6.048
+        "startSec": 4.639,
+        "endSec": 6.594
       },
       {
-        "startSec": 6.048,
-        "endSec": 8.688
+        "startSec": 7.174,
+        "endSec": 9.594
       },
       {
-        "startSec": 8.688,
-        "endSec": 11.184
+        "startSec": 10.174,
+        "endSec": 11.815
       },
       {
-        "startSec": 11.184,
-        "endSec": 13.8
+        "startSec": 12.395,
+        "endSec": 14.768
       },
       {
-        "startSec": 13.8,
-        "endSec": 13.8
+        "startSec": 14.768,
+        "endSec": 14.768
       },
       {
-        "startSec": 13.8,
-        "endSec": 16.224
+        "startSec": 15.348,
+        "endSec": 17.396
       },
       {
-        "startSec": 16.224,
-        "endSec": 18.96
+        "startSec": 17.976,
+        "endSec": 20.535
       },
       {
-        "startSec": 18.96,
-        "endSec": 21.36
+        "startSec": 21.115,
+        "endSec": 22.756
       },
       {
-        "startSec": 21.36,
-        "endSec": 23.808
+        "startSec": 23.336,
+        "endSec": 25.291
       }
     ]
   }
