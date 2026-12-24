@@ -20,10 +20,15 @@ interface EraSegment {
   isActive: boolean;
 }
 
+const scrollRef = ref<HTMLElement | null>(null);
 const trackRef = ref<HTMLElement | null>(null);
 const dotRefs = new Map<number, HTMLElement>();
 const progressPx = ref<number | null>(null);
 let resizeObserver: ResizeObserver | null = null;
+
+function compactEraLabel(shortLabel: string): string {
+  return shortLabel.split('·')[0]?.trim() || shortLabel;
+}
 
 function setDotRef(globalIndex: number, el: unknown) {
   if (el instanceof HTMLElement) {
@@ -71,6 +76,25 @@ function measureProgressLine() {
   progressPx.value = Math.max(0, Math.min(trackRect.width, centerX));
 }
 
+function scrollActiveDotIntoView(behavior: ScrollBehavior = 'smooth') {
+  const scrollEl = scrollRef.value;
+  const dot = dotRefs.get(props.activeNodeIndex);
+  if (!scrollEl || !dot) return;
+  if (typeof window !== 'undefined' && !window.matchMedia('(max-width: 639px)').matches) return;
+  if (scrollEl.scrollWidth <= scrollEl.clientWidth + 1) return;
+
+  const scrollRect = scrollEl.getBoundingClientRect();
+  const dotRect = dot.getBoundingClientRect();
+  const dotCenterInContent = dotRect.left + dotRect.width / 2 - scrollRect.left + scrollEl.scrollLeft;
+  const targetLeft = dotCenterInContent - scrollEl.clientWidth / 2;
+  const maxLeft = scrollEl.scrollWidth - scrollEl.clientWidth;
+
+  scrollEl.scrollTo({
+    left: Math.max(0, Math.min(maxLeft, targetLeft)),
+    behavior,
+  });
+}
+
 function handleDotClick(globalIndex: number, e: MouseEvent) {
   (e.currentTarget as HTMLElement | null)?.blur();
   emit('select-node', globalIndex);
@@ -81,11 +105,15 @@ watch(
   async () => {
     await nextTick();
     measureProgressLine();
+    scrollActiveDotIntoView('smooth');
   },
 );
 
 onMounted(() => {
-  nextTick(() => measureProgressLine());
+  nextTick(() => {
+    measureProgressLine();
+    scrollActiveDotIntoView('auto');
+  });
   if (trackRef.value && typeof ResizeObserver !== 'undefined') {
     resizeObserver = new ResizeObserver(() => {
       measureProgressLine();
@@ -104,7 +132,7 @@ onBeforeUnmount(() => {
 
 <template>
   <nav class="timeline-bar" aria-label="历史时间轴">
-    <div class="timeline-scroll">
+    <div ref="scrollRef" class="timeline-scroll">
       <div ref="trackRef" class="timeline-track">
         <!-- Base hairline & pixel-exact active progress line -->
         <div class="track-line" aria-hidden="true">
@@ -148,7 +176,8 @@ onBeforeUnmount(() => {
               :title="`${seg.era.name}（${seg.era.yearRange}）`"
               @click="emit('select-era', seg.era.id)"
             >
-              {{ seg.era.shortLabel }}
+              <span class="era-label-full">{{ seg.era.shortLabel }}</span>
+              <span class="era-label-compact">{{ compactEraLabel(seg.era.shortLabel) }}</span>
             </button>
           </div>
         </div>
@@ -161,6 +190,7 @@ onBeforeUnmount(() => {
 .timeline-bar {
   width: 100%;
   padding: 0 clamp(1rem, 3.8vw, 3.5rem);
+  pointer-events: none;
 }
 
 .timeline-scroll {
@@ -170,6 +200,7 @@ onBeforeUnmount(() => {
   scrollbar-width: none;
   padding-top: 2.3rem;
   margin-top: -2.3rem;
+  pointer-events: none;
 }
 
 .timeline-scroll::-webkit-scrollbar {
@@ -181,6 +212,7 @@ onBeforeUnmount(() => {
   width: 100%;
   display: flex;
   flex-direction: column;
+  pointer-events: none;
 }
 
 .track-line {
@@ -204,6 +236,7 @@ onBeforeUnmount(() => {
   grid-template-columns: repeat(9, minmax(0, 1fr));
   gap: 0.25rem;
   width: 100%;
+  pointer-events: none;
 }
 
 .era-segment {
@@ -212,6 +245,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 0.32rem;
   min-width: 0;
+  pointer-events: none;
 }
 
 .node-dots {
@@ -222,6 +256,7 @@ onBeforeUnmount(() => {
   height: 0.9rem;
   position: relative;
   z-index: 2;
+  pointer-events: none;
 }
 
 .node-dot {
@@ -235,6 +270,7 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  pointer-events: auto;
 }
 
 .dot-core {
@@ -282,8 +318,11 @@ onBeforeUnmount(() => {
   white-space: nowrap;
   pointer-events: none;
   opacity: 0;
-  background: color-mix(in srgb, var(--pc-bg-mid, #eae4d8) 94%, transparent);
-  border: 1px solid color-mix(in srgb, var(--pc-text-primary, #1f1c18) 18%, transparent);
+  background: color-mix(in srgb, var(--pc-bg-mid, #eae4d8) 98%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid color-mix(in srgb, var(--pc-text-primary, #1f1c18) 20%, transparent);
+  box-shadow: 0 6px 20px color-mix(in srgb, var(--pc-text-primary, #1f1c18) 12%, transparent);
   color: var(--pc-text-primary, #1f1c18);
   transition: opacity 0.2s ease, transform 0.2s ease;
   z-index: 20;
@@ -308,18 +347,49 @@ onBeforeUnmount(() => {
   transform: translate(-50%, 0);
 }
 
+.era-segment:first-child .node-tooltip {
+  left: -0.2rem;
+  align-items: flex-start;
+  transform: translate(0, 4px);
+}
+
+.era-segment:first-child .node-dot:hover .node-tooltip,
+.era-segment:first-child .node-dot:focus-visible .node-tooltip {
+  transform: translate(0, 0);
+}
+
+.era-segment:last-child .node-tooltip {
+  left: auto;
+  right: -0.2rem;
+  align-items: flex-end;
+  transform: translate(0, 4px);
+}
+
+.era-segment:last-child .node-dot:hover .node-tooltip,
+.era-segment:last-child .node-dot:focus-visible .node-tooltip {
+  transform: translate(0, 0);
+}
+
 .era-label {
   appearance: none;
   background: transparent;
   border: none;
   padding: 0.05rem 0.15rem;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-family: var(--pc-font-serif, 'Noto Serif SC', 'Songti SC', serif);
   font-size: clamp(0.66rem, 0.9vw, 0.74rem);
   letter-spacing: 0.08em;
   color: var(--pc-text-muted, #6f685d);
   cursor: pointer;
   white-space: nowrap;
+  pointer-events: auto;
   transition: color 0.25s ease;
+}
+
+.era-label-compact {
+  display: none;
 }
 
 .era-segment.is-active .era-label {
@@ -331,9 +401,22 @@ onBeforeUnmount(() => {
   color: var(--pc-text-primary, #1f1c18);
 }
 
+@media (max-width: 1080px) {
+  .era-label-full {
+    display: none;
+  }
+
+  .era-label-compact {
+    display: inline;
+  }
+}
+
 @media (max-width: 639px) {
   .timeline-scroll {
     overflow-x: auto;
+    pointer-events: auto;
+    padding-top: 0;
+    margin-top: 0;
   }
 
   .timeline-track {

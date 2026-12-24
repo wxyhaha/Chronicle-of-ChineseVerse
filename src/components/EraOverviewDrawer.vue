@@ -21,7 +21,7 @@ const emit = defineEmits<{
       :aria-label="`${era.name} 脉络与大事记`"
       @click.self="emit('close')"
     >
-      <aside class="index-drawer pc-scroll">
+      <aside class="index-drawer">
         <header class="index-header">
           <div>
             <p class="index-eyebrow">{{ era.englishName }} · {{ era.yearRange }}</p>
@@ -37,7 +37,7 @@ const emit = defineEmits<{
           </button>
         </header>
 
-        <div class="era-overview-body">
+        <div class="era-overview-body pc-scroll">
           <p class="era-overview-summary">{{ era.summary }}</p>
 
           <section v-if="era.eraComparison" class="era-comparison-box">
@@ -74,18 +74,23 @@ const emit = defineEmits<{
   z-index: 50;
   display: flex;
   justify-content: flex-end;
-  background: color-mix(in srgb, var(--pc-ink, #23201c) 38%, transparent);
+  background: color-mix(in srgb, var(--pc-ink, #23201c) 54%, transparent);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
 }
 
 .index-drawer {
   width: min(30rem, 92vw);
   height: 100dvh;
   padding: clamp(1.25rem, 3vw, 2rem);
-  background: color-mix(in srgb, var(--pc-bg-mid, #ece4d6) 96%, transparent);
+  background: color-mix(in srgb, var(--pc-bg-mid, #ece4d6) 98%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   border-left: 1px solid color-mix(in srgb, var(--pc-text-primary, #1f1c18) 18%, transparent);
   color: var(--pc-text-primary, #1f1c18);
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 
 .index-header {
@@ -132,6 +137,9 @@ const emit = defineEmits<{
 }
 
 .era-overview-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 1.5rem;
@@ -171,7 +179,7 @@ const emit = defineEmits<{
 
 .era-timeline-list {
   list-style: none;
-  margin: 0;
+  margin: 0 0 0 4px;
   padding: 0 0 0 0.6rem;
   border-left: 1px solid color-mix(in srgb, var(--pc-text-primary, #1f1c18) 18%, transparent);
   display: flex;
@@ -187,7 +195,7 @@ const emit = defineEmits<{
 .era-timeline-item::before {
   content: '';
   position: absolute;
-  left: -0.9rem;
+  left: calc(-0.6rem - 0.5px);
   top: 0.42rem;
   width: 5px;
   height: 5px;

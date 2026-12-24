@@ -23,7 +23,7 @@ const backdropStyle = computed(() => {
     '--ct-text': textPrimary,
     '--ct-muted': textSecondary,
     '--ct-accent': accent,
-    '--ct-veil-alpha': isDark ? '0.88' : '0.9',
+    '--ct-veil-alpha': isDark ? '0.96' : '0.97',
   }
 })
 </script>
@@ -75,7 +75,9 @@ const backdropStyle = computed(() => {
     var(--ct-bg-mid, #dbd5c8) 52%,
     var(--ct-bg-bottom, #cfc8ba) 100%
   );
-  opacity: var(--ct-veil-alpha, 0.9);
+  opacity: var(--ct-veil-alpha, 0.97);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
 }
 
 .pc-chapter-bloom {

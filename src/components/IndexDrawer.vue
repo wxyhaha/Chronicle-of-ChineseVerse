@@ -103,7 +103,7 @@ watch(
       aria-label="全卷目录"
       @click.self="emit('close')"
     >
-      <aside class="index-drawer pc-scroll">
+      <aside class="index-drawer">
         <header class="index-header">
           <div>
             <p class="index-eyebrow">Poetic China · Index</p>
@@ -139,7 +139,7 @@ watch(
           </button>
         </div>
 
-        <div class="index-body">
+        <div class="index-body pc-scroll">
           <p v-if="totalMatchedNodes === 0" class="index-empty">
             未找到与“{{ searchQuery.trim() }}”相关的篇章
           </p>
@@ -202,18 +202,23 @@ watch(
   z-index: 50;
   display: flex;
   justify-content: flex-end;
-  background: color-mix(in srgb, var(--pc-ink, #23201c) 38%, transparent);
+  background: color-mix(in srgb, var(--pc-ink, #23201c) 54%, transparent);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
 }
 
 .index-drawer {
   width: min(30rem, 92vw);
   height: 100dvh;
   padding: clamp(1.25rem, 3vw, 2rem);
-  background: color-mix(in srgb, var(--pc-bg-mid, #ece4d6) 96%, transparent);
+  background: color-mix(in srgb, var(--pc-bg-mid, #ece4d6) 98%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   border-left: 1px solid color-mix(in srgb, var(--pc-text-primary, #1f1c18) 18%, transparent);
   color: var(--pc-text-primary, #1f1c18);
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 
 .index-header {
@@ -320,6 +325,9 @@ watch(
 }
 
 .index-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 1.4rem;

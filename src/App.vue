@@ -1182,14 +1182,26 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 0.2rem;
   padding-top: 1.4rem;
-  background: linear-gradient(
-    to top,
-    color-mix(in srgb, var(--pc-bg-bottom, #e2d8c6) 72%, transparent) 0%,
-    color-mix(in srgb, var(--pc-bg-bottom, #e2d8c6) 28%, transparent) 60%,
-    transparent 100%
-  );
   opacity: 1;
   transition: opacity 0.85s ease;
+}
+
+.bottom-chrome::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(
+    to top,
+    color-mix(in srgb, var(--pc-bg-bottom, #e2d8c6) 92%, transparent) 0%,
+    color-mix(in srgb, var(--pc-bg-bottom, #e2d8c6) 66%, transparent) 58%,
+    transparent 100%
+  );
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 1.4rem, #000 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 1.4rem, #000 100%);
 }
 
 .bottom-chrome.is-idle {

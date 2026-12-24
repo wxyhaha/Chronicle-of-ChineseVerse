@@ -119,12 +119,14 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   padding: 2rem;
-  background: linear-gradient(
+  background-color: var(--pc-bg-mid, #ece4d6);
+  background-image: linear-gradient(
     180deg,
     var(--pc-bg-top, #f4efe6) 0%,
     var(--pc-bg-mid, #ece4d6) 52%,
     var(--pc-bg-bottom, #e2d8c6) 100%
   );
+  opacity: 1;
   color: var(--pc-text-primary, #1f1c18);
 }
 

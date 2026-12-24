@@ -329,7 +329,7 @@ defineExpose({ closeMixer });
   font-family: var(--pc-font-serif, 'Noto Serif SC', 'Songti SC', serif);
   font-size: 0.74rem;
   letter-spacing: 0.12em;
-  color: var(--pc-text-muted, #6f685d);
+  color: var(--pc-text-secondary, #4a453c);
   min-width: 0;
   white-space: nowrap;
 }
@@ -444,8 +444,11 @@ defineExpose({ closeMixer });
   bottom: calc(100% + 0.75rem);
   width: 15.8rem;
   padding: 1rem 1.05rem 0.9rem;
-  background: color-mix(in srgb, var(--pc-bg-mid, #eae4d8) 95%, transparent);
-  border: 1px solid color-mix(in srgb, var(--pc-text-primary, #1f1c18) 20%, transparent);
+  background: color-mix(in srgb, var(--pc-bg-mid, #eae4d8) 98%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid color-mix(in srgb, var(--pc-text-primary, #1f1c18) 22%, transparent);
+  box-shadow: 0 10px 28px color-mix(in srgb, var(--pc-text-primary, #1f1c18) 14%, transparent);
   color: var(--pc-text-primary, #1f1c18);
   z-index: 30;
 }
@@ -532,7 +535,7 @@ defineExpose({ closeMixer });
 }
 
 .mixer-mobile-toggles {
-  display: flex;
+  display: none;
   justify-content: space-between;
   gap: 0.5rem;
   padding-top: 0.5rem;
@@ -553,6 +556,10 @@ defineExpose({ closeMixer });
 @media (max-width: 768px) {
   .hide-sm {
     display: none;
+  }
+
+  .mixer-mobile-toggles {
+    display: flex;
   }
 
   .ctrl-center {

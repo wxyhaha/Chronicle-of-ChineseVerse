@@ -58,9 +58,11 @@ const emit = defineEmits<{
   color: var(--pc-text-primary, #1f1c18);
   background: radial-gradient(
     ellipse at center,
-    color-mix(in srgb, var(--pc-bg-mid, #eae4d8) 92%, transparent) 0%,
-    color-mix(in srgb, var(--pc-bg-bottom, #d7d0c2) 90%, transparent) 100%
+    color-mix(in srgb, var(--pc-bg-mid, #eae4d8) 97%, transparent) 0%,
+    color-mix(in srgb, var(--pc-bg-bottom, #d7d0c2) 96%, transparent) 100%
   );
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
 }
 
 .finale-inner {

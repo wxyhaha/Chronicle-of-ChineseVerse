@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type {
   EraDefinition,
   HistoricalNode,
@@ -83,8 +83,32 @@ const isSpokenIntro = computed(
 // Long-poem centered auto-scroll (respects user manual scroll for 4s)
 // ---------------------------------------------------------------------------
 const stageBodyRef = ref<HTMLElement | null>(null);
+const canScrollTop = ref(false);
+const canScrollBottom = ref(false);
 const poemLineEls = new Map<number, HTMLElement>();
 let userScrollHoldUntil = 0;
+
+function updateScrollFade() {
+  const body = stageBodyRef.value;
+  if (!body) {
+    canScrollTop.value = false;
+    canScrollBottom.value = false;
+    return;
+  }
+  const maxScroll = body.scrollHeight - body.clientHeight;
+  if (maxScroll <= 4) {
+    canScrollTop.value = false;
+    canScrollBottom.value = false;
+    return;
+  }
+  canScrollTop.value = body.scrollTop > 4;
+  canScrollBottom.value = body.scrollTop < maxScroll - 4;
+}
+
+const stageBodyClasses = computed(() => ({
+  'fade-top': canScrollTop.value,
+  'fade-bottom': canScrollBottom.value,
+}));
 
 function setPoemLineRef(idx: number, el: unknown) {
   if (el instanceof HTMLElement) {
@@ -141,6 +165,7 @@ watch(
     if (stageBodyRef.value) {
       stageBodyRef.value.scrollTop = 0;
     }
+    updateScrollFade();
     if (effectiveTab.value === 'poem' && props.activeLineIndex >= 0) {
       scrollActiveLineIntoView(true);
     }
@@ -322,7 +347,13 @@ watch(
   },
 );
 
+onMounted(() => {
+  window.addEventListener('resize', updateScrollFade, { passive: true });
+  void nextTick(updateScrollFade);
+});
+
 onBeforeUnmount(() => {
+  window.removeEventListener('resize', updateScrollFade);
   clearRevealTimer();
   poemLineEls.clear();
 });
@@ -343,8 +374,8 @@ onBeforeUnmount(() => {
           <span class="meta-era-dot" aria-hidden="true" />
           <span class="meta-era">{{ era.name }}</span>
         </button>
-        <span class="meta-sep" aria-hidden="true">·</span>
-        <span class="meta-year">{{ node.yearRange }}</span>
+        <span class="meta-sep meta-hide-xs" aria-hidden="true">·</span>
+        <span class="meta-year meta-hide-xs">{{ node.yearRange }}</span>
         <span class="meta-sep meta-hide-sm" aria-hidden="true">·</span>
         <span class="meta-node meta-hide-sm">{{ node.title }}</span>
         <span class="meta-sep meta-hide-sm" aria-hidden="true">·</span>
@@ -395,10 +426,12 @@ onBeforeUnmount(() => {
     <div
       ref="stageBodyRef"
       class="stage-body"
+      :class="stageBodyClasses"
+      @scroll.passive="updateScrollFade"
       @wheel.passive="markUserScroll"
       @touchmove.passive="markUserScroll"
     >
-      <Transition name="phase-fade" mode="out-in">
+      <Transition name="phase-fade" mode="out-in" @after-enter="updateScrollFade">
         <!-- HISTORY / INTRO -->
         <section
           v-if="effectiveTab === 'history'"
@@ -420,7 +453,6 @@ onBeforeUnmount(() => {
           <div
             class="narrative-group"
             :class="{ 'is-revealing': !isNarrativeComplete }"
-            :title="!isNarrativeComplete ? '轻点展开全文' : undefined"
             @click="handleRevealAllClick"
           >
             <p
@@ -636,7 +668,7 @@ onBeforeUnmount(() => {
   height: 100%;
   display: flex;
   flex-direction: column;
-  padding: clamp(1rem, 2.5vw, 1.75rem) clamp(1.25rem, 4.5vw, 4rem) clamp(5.8rem, 11vh, 7.2rem);
+  padding: clamp(1rem, 2.5vw, 1.75rem) clamp(1.25rem, 4.5vw, 4rem) clamp(7.8rem, 15vh, 8.8rem);
   color: var(--pc-text-primary, #1f1c18);
   text-shadow: var(--pc-text-halo, none);
   overflow: hidden;
@@ -799,8 +831,7 @@ onBeforeUnmount(() => {
 .phase-tab:focus-visible,
 .meta-ordinal-btn:focus-visible,
 .ghost-link:focus-visible,
-.poem-line:focus-visible,
-.pc-annot-term:focus-visible {
+.poem-line:focus-visible {
   outline: 1px solid var(--pc-accent, #9a3b2e);
   outline-offset: 3px;
 }
@@ -840,6 +871,33 @@ onBeforeUnmount(() => {
   display: none;
 }
 
+.stage-body.fade-top {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 1.75rem, #000 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 1.75rem, #000 100%);
+}
+
+.stage-body.fade-bottom {
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 2rem), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 2rem), transparent 100%);
+}
+
+.stage-body.fade-top.fade-bottom {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    #000 1.75rem,
+    #000 calc(100% - 2rem),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    #000 1.75rem,
+    #000 calc(100% - 2rem),
+    transparent 100%
+  );
+}
+
 .panel {
   width: 100%;
   max-width: 46rem;
@@ -875,14 +933,6 @@ onBeforeUnmount(() => {
   color: var(--pc-accent, #9a3b2e);
   border: 1px solid color-mix(in srgb, var(--pc-accent, #9a3b2e) 72%, transparent);
   flex-shrink: 0;
-}
-
-.seal-inline {
-  width: 1.4rem;
-  height: 1.4rem;
-  font-size: 0.72rem;
-  margin-left: 0.55rem;
-  vertical-align: middle;
 }
 
 .event-tag {
@@ -1051,13 +1101,6 @@ onBeforeUnmount(() => {
   transition: color 0.55s ease, text-shadow 0.55s ease;
 }
 
-.poem-subtitle {
-  margin: 0.35rem 0 0;
-  font-size: 0.86rem;
-  letter-spacing: 0.12em;
-  color: var(--pc-text-secondary, #4a453c);
-}
-
 .poem-byline {
   margin-top: 0.7rem;
   font-family: var(--pc-font-serif, 'Noto Serif SC', 'Songti SC', serif);
@@ -1065,11 +1108,6 @@ onBeforeUnmount(() => {
   letter-spacing: 0.14em;
   color: var(--pc-text-secondary, #4a453c);
   transition: color 0.55s ease;
-}
-
-.poem-dates {
-  font-size: 0.82rem;
-  color: var(--pc-text-muted, #6f685d);
 }
 
 .poem-dating {
@@ -1141,7 +1179,7 @@ onBeforeUnmount(() => {
   line-height: 1.65;
   letter-spacing: 0.14em;
   color: var(--pc-text-secondary, #4a453c);
-  opacity: 0.72;
+  opacity: 0.82;
   cursor: pointer;
   user-select: none;
   transition:
@@ -1162,7 +1200,7 @@ onBeforeUnmount(() => {
 }
 
 .poem-line.is-past {
-  opacity: 0.52;
+  opacity: 0.66;
 }
 
 .poem-line.is-active {
@@ -1189,13 +1227,6 @@ onBeforeUnmount(() => {
   background: var(--pc-accent, #9a3b2e);
   transform-origin: left center;
   transition: transform 0.14s linear;
-}
-
-.poem-hint {
-  margin: 1.25rem 0 0;
-  font-size: 0.72rem;
-  letter-spacing: 0.16em;
-  color: var(--pc-text-secondary, #4a453c);
 }
 
 /* Insight view */
@@ -1275,9 +1306,12 @@ onBeforeUnmount(() => {
 }
 
 /* Phase fade transitions */
-.phase-fade-enter-active,
+.phase-fade-enter-active {
+  transition: opacity 0.36s cubic-bezier(0.22, 1, 0.36, 1), transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 .phase-fade-leave-active {
-  transition: opacity 0.52s cubic-bezier(0.22, 1, 0.36, 1), transform 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 0.24s cubic-bezier(0.4, 0, 1, 1), transform 0.24s cubic-bezier(0.4, 0, 1, 1);
 }
 
 .phase-fade-enter-from {
@@ -1299,24 +1333,58 @@ onBeforeUnmount(() => {
   filter: none !important;
 }
 
+@media (max-height: 700px) {
+  .stage {
+    padding-top: 0.75rem;
+  }
+
+  .stage-meta {
+    padding-bottom: 0.5rem;
+  }
+
+  .stage-body {
+    padding-block: 0.5rem;
+  }
+
+  .seal-row {
+    margin-bottom: 0.65rem;
+  }
+
+  .node-title {
+    font-size: clamp(1.45rem, 3vw, 2.05rem);
+    line-height: 1.28;
+  }
+
+  .node-atmosphere {
+    margin-top: 0.45rem;
+    font-size: 0.92rem;
+    line-height: 1.5;
+  }
+
+  .hairline {
+    margin: 0.85rem 0 0.95rem;
+  }
+
+  .narrative-group {
+    gap: 0.6rem;
+  }
+
+  .narrative-para {
+    font-size: 0.92rem;
+    line-height: 1.72;
+  }
+
+  .inline-action {
+    margin-top: 1.05rem;
+  }
+}
+
 @media (max-width: 768px) {
   .meta-hide-sm {
     display: none;
   }
 
-  .poem-dating-left {
-  justify-content: flex-start;
-  margin-top: -0.65rem;
-  margin-bottom: 1.15rem;
-}
-
-.certainty-note-left {
-  margin: -0.65rem 0 1.35rem;
-  max-width: none;
-  text-align: left;
-}
-
-.insight-grid {
+  .insight-grid {
     grid-template-columns: 1fr;
     gap: 1.4rem;
   }
@@ -1335,6 +1403,24 @@ onBeforeUnmount(() => {
   .panel-poem.is-long .poem-line {
     font-size: 0.92rem;
     letter-spacing: 0.05em;
+  }
+}
+
+@media (max-width: 480px) {
+  .meta-hide-xs {
+    display: none;
+  }
+
+  .stage-meta {
+    gap: 0.6rem;
+  }
+
+  .meta-right {
+    gap: 0.7rem;
+  }
+
+  .phase-tabs {
+    gap: 0.65rem;
   }
 }
 </style>
