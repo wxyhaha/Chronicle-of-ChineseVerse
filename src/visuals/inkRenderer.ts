@@ -340,7 +340,18 @@ export class InkRenderer {
     this.resize()
     this.seedParticles(this.season)
     this.render()
-    this.startLoop()
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this.handleVisibilityChange)
+    }
+    this.ensureLoop()
+  }
+
+  private handleVisibilityChange = (): void => {
+    if (this.disposed) return
+    if (typeof document !== 'undefined' && !document.hidden) {
+      this.lastFrameMs = performance.now()
+      this.ensureLoop()
+    }
   }
 
   private initGrainTexture(): void {
@@ -400,17 +411,22 @@ export class InkRenderer {
     this.canvas.height = Math.round(h * dpr)
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     this.render()
+    this.ensureLoop()
   }
 
   public setPointerOffset(nx: number, ny: number): void {
     this.pointerX = Math.max(-1, Math.min(1, nx))
     this.pointerY = Math.max(-1, Math.min(1, ny))
+    if (!this.reducedMotion && !this.paused && (!this.atmosphereOnly || this.atmosphereIntensity > 0.004)) {
+      this.ensureLoop()
+    }
   }
 
   public setAtmosphereOnly(enabled: boolean): void {
     if (this.disposed || this.atmosphereOnly === enabled) return
     this.atmosphereOnly = enabled
     this.render()
+    this.ensureLoop()
   }
 
   public setAtmosphereIntensity(target: number): void {
@@ -420,7 +436,9 @@ export class InkRenderer {
     if (this.reducedMotion) {
       this.atmosphereIntensity = clamped
       this.render()
+      return
     }
+    this.ensureLoop()
   }
 
   public setImageBounds(bounds: ImageCoverBounds | null): void {
@@ -495,6 +513,7 @@ export class InkRenderer {
 
     if (needsRender) {
       this.render()
+      this.ensureLoop()
     }
   }
 
@@ -520,10 +539,14 @@ export class InkRenderer {
         maxRadiusRatio: i === 0 ? 0.72 : 0.44 + rand() * 0.18,
       })
     }
+    this.ensureLoop()
   }
 
   public dispose(): void {
     this.disposed = true
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.handleVisibilityChange)
+    }
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId)
       this.rafId = null
@@ -534,10 +557,34 @@ export class InkRenderer {
     this.grainPattern = null
   }
 
-  private startLoop(): void {
+  private needsAnimationFrame(): boolean {
+    if (this.disposed) return false
+    if (typeof document !== 'undefined' && document.hidden) return false
+    if (
+      this.paletteProgress < 1 ||
+      this.motifProgress < 1 ||
+      Math.abs(this.atmosphereIntensity - this.targetAtmosphereIntensity) > 0.001 ||
+      this.blooms.length > 0
+    ) {
+      return true
+    }
+    if (this.paused || this.reducedMotion) return false
+    if (this.atmosphereOnly && this.atmosphereIntensity <= 0.004) return false
+    return true
+  }
+
+  private ensureLoop(): void {
+    if (this.rafId !== null || !this.needsAnimationFrame()) return
     this.lastFrameMs = performance.now()
     const tick = (now: number) => {
-      if (this.disposed) return
+      if (this.disposed) {
+        this.rafId = null
+        return
+      }
+      if (typeof document !== 'undefined' && document.hidden) {
+        this.rafId = null
+        return
+      }
       const rawDt = (now - this.lastFrameMs) / 1000
       this.lastFrameMs = now
       const dt = Math.min(Math.max(rawDt, 0), 0.05)
@@ -545,7 +592,11 @@ export class InkRenderer {
       this.update(dt, now)
       this.render(now)
 
-      this.rafId = requestAnimationFrame(tick)
+      if (this.needsAnimationFrame()) {
+        this.rafId = requestAnimationFrame(tick)
+      } else {
+        this.rafId = null
+      }
     }
     this.rafId = requestAnimationFrame(tick)
   }

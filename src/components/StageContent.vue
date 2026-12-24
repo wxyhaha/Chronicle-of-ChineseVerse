@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import type {
   EraDefinition,
   HistoricalNode,
   PlaybackPhase,
-  PoemAnnotation,
   PoemEntry,
 } from '../types/poetic';
 
@@ -22,16 +21,18 @@ const props = withDefaults(
     paused?: boolean;
     reducedMotion?: boolean;
     alreadySeenHistory?: boolean;
-    verticalPoem?: boolean;
-    narrativeProgress?: number;
+    narrativeSync?: { paragraphIndex: number; paragraphProgress: number } | null;
+    narrativePending?: boolean;
+    narrativeSessionKey?: number;
   }>(),
   {
     activePoemIndex: 0,
     paused: false,
     reducedMotion: false,
     alreadySeenHistory: false,
-    verticalPoem: false,
-    narrativeProgress: undefined,
+    narrativeSync: null,
+    narrativePending: false,
+    narrativeSessionKey: 0,
   },
 );
 
@@ -41,6 +42,7 @@ const emit = defineEmits<{
   (e: 'jump-line', index: number): void;
   (e: 'advance'): void;
   (e: 'narrative-complete'): void;
+  (e: 'replay-narrative'): void;
   (e: 'open-index'): void;
   (e: 'open-era-overview'): void;
 }>();
@@ -73,142 +75,83 @@ const clampedProgress = computed(() => {
 
 const isLongPoem = computed(() => props.poem.lines.length >= 10);
 
-const useVerticalLayout = computed(
-  () => props.verticalPoem && props.poem.lines.length > 0 && props.poem.lines.length <= 8,
-);
-
 const isSpokenIntro = computed(
   () => props.phase === 'poem' && props.activeLineIndex === -1,
 );
 
 // ---------------------------------------------------------------------------
-// Micro-annotations (longest-term-first non-overlapping split)
+// Long-poem centered auto-scroll (respects user manual scroll for 4s)
 // ---------------------------------------------------------------------------
-interface LineSegment {
-  text: string;
-  annotation?: PoemAnnotation;
-}
+const stageBodyRef = ref<HTMLElement | null>(null);
+const poemLineEls = new Map<number, HTMLElement>();
+let userScrollHoldUntil = 0;
 
-const activeAnnotationKey = ref<string | null>(null);
-const activeAnnotation = ref<PoemAnnotation | null>(null);
-const poemLinesRef = ref<HTMLElement | null>(null);
-
-function splitLineByAnnotations(text: string, annotations?: PoemAnnotation[]): LineSegment[] {
-  if (!annotations || annotations.length === 0) {
-    return [{ text }];
-  }
-  const sorted = [...annotations]
-    .filter((a) => a.term && a.term.trim().length > 0)
-    .sort((a, b) => b.term.length - a.term.length);
-
-  if (sorted.length === 0) return [{ text }];
-
-  const segments: LineSegment[] = [];
-  let cursor = 0;
-
-  while (cursor < text.length) {
-    let bestIdx = -1;
-    let bestAnnot: PoemAnnotation | null = null;
-
-    for (const annot of sorted) {
-      const idx = text.indexOf(annot.term, cursor);
-      if (idx === -1) continue;
-      if (
-        bestIdx === -1 ||
-        idx < bestIdx ||
-        (idx === bestIdx && bestAnnot && annot.term.length > bestAnnot.term.length)
-      ) {
-        bestIdx = idx;
-        bestAnnot = annot;
-      }
-    }
-
-    if (bestIdx === -1 || !bestAnnot) {
-      segments.push({ text: text.slice(cursor) });
-      break;
-    }
-
-    if (bestIdx > cursor) {
-      segments.push({ text: text.slice(cursor, bestIdx) });
-    }
-
-    segments.push({
-      text: bestAnnot.term,
-      annotation: bestAnnot,
-    });
-    cursor = bestIdx + bestAnnot.term.length;
-  }
-
-  return segments;
-}
-
-const parsedPoemLines = computed(() =>
-  props.poem.lines.map((line) => ({
-    raw: line.text,
-    segments: splitLineByAnnotations(line.text, props.poem.annotations),
-  })),
-);
-
-function closeAnnotation() {
-  activeAnnotationKey.value = null;
-  activeAnnotation.value = null;
-}
-
-function handleAnnotClick(lineIdx: number, segIdx: number, annot: PoemAnnotation, e: MouseEvent) {
-  e.stopPropagation();
-  const key = `${props.poem.id}-${lineIdx}-${segIdx}`;
-  if (activeAnnotationKey.value === key) {
-    closeAnnotation();
+function setPoemLineRef(idx: number, el: unknown) {
+  if (el instanceof HTMLElement) {
+    poemLineEls.set(idx, el);
   } else {
-    activeAnnotationKey.value = key;
-    activeAnnotation.value = annot;
+    poemLineEls.delete(idx);
   }
+}
+
+function markUserScroll() {
+  userScrollHoldUntil = Date.now() + 4000;
+}
+
+function scrollActiveLineIntoView(force = false) {
+  if (effectiveTab.value !== 'poem' || props.activeLineIndex < 0) return;
+  const body = stageBodyRef.value;
+  const lineEl = poemLineEls.get(props.activeLineIndex);
+  if (!body || !lineEl) return;
+  if (body.scrollHeight <= body.clientHeight + 4) return;
+  if (!force && Date.now() < userScrollHoldUntil) return;
+
+  const bodyRect = body.getBoundingClientRect();
+  const lineRect = lineEl.getBoundingClientRect();
+  const rawTarget =
+    body.scrollTop + (lineRect.top - bodyRect.top) - (bodyRect.height - lineRect.height) / 2;
+  const maxScroll = Math.max(0, body.scrollHeight - body.clientHeight);
+  const targetTop = Math.max(0, Math.min(maxScroll, rawTarget));
+
+  body.scrollTo({
+    top: targetTop,
+    behavior: props.reducedMotion ? 'auto' : 'smooth',
+  });
 }
 
 function handleLineClick(idx: number) {
-  closeAnnotation();
+  userScrollHoldUntil = 0;
   emit('jump-line', idx);
+  void nextTick(() => scrollActiveLineIntoView(true));
 }
 
-function handleDocumentClick(e: MouseEvent) {
-  if (!activeAnnotation.value) return;
-  const target = e.target as Node | null;
-  if (poemLinesRef.value && target && !poemLinesRef.value.contains(target)) {
-    closeAnnotation();
-  }
-}
-
-function handleKeydown(e: KeyboardEvent) {
-  if (e.key === 'Escape' && activeAnnotation.value) {
-    closeAnnotation();
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Ink-fade character-by-character narrative reveal (History phase)
-// ---------------------------------------------------------------------------
-const CHAR_INTERVAL_MS = 65;
-const PARAGRAPH_PAUSE_MS = 420;
-
-const narrativeChars = computed(() =>
-  props.node.narrative.map((para) => Array.from(para)),
+watch(
+  () => props.activeLineIndex,
+  async () => {
+    await nextTick();
+    scrollActiveLineIntoView(false);
+  },
 );
 
-const paragraphOffsets = computed(() => {
-  const offsets: number[] = [];
-  let acc = 0;
-  for (const chars of narrativeChars.value) {
-    offsets.push(acc);
-    acc += chars.length;
-  }
-  return offsets;
-});
-
-const totalNarrativeChars = computed(() =>
-  narrativeChars.value.reduce((sum, chars) => sum + chars.length, 0),
+watch(
+  () => [props.node.id, props.poem.id, effectiveTab.value] as const,
+  async () => {
+    userScrollHoldUntil = 0;
+    await nextTick();
+    if (stageBodyRef.value) {
+      stageBodyRef.value.scrollTop = 0;
+    }
+    if (effectiveTab.value === 'poem' && props.activeLineIndex >= 0) {
+      scrollActiveLineIntoView(true);
+    }
+  },
 );
 
-const revealedCount = ref(0);
+// ---------------------------------------------------------------------------
+// Paragraph-synced narrative reveal (History phase · exact paragraph timing)
+// ---------------------------------------------------------------------------
+const revealedParagraphCount = ref(0);
+const activeParagraphIndex = ref(-1);
 const isNarrativeComplete = ref(false);
 let revealTimer: number | null = null;
 let emittedForNodeKey = '';
@@ -222,53 +165,69 @@ function clearRevealTimer() {
 
 function finishNarrativeReveal() {
   clearRevealTimer();
-  revealedCount.value = totalNarrativeChars.value;
+  revealedParagraphCount.value = props.node.narrative.length;
+  activeParagraphIndex.value = -1;
   isNarrativeComplete.value = true;
-  const key = props.node.id;
+  const key = `${props.node.id}#${props.narrativeSessionKey}`;
   if (effectiveTab.value === 'history' && emittedForNodeKey !== key) {
     emittedForNodeKey = key;
     emit('narrative-complete');
   }
 }
 
-function isEndOfParagraph(count: number): boolean {
-  for (let i = 0; i < narrativeChars.value.length - 1; i++) {
-    const endIdx = paragraphOffsets.value[i] + narrativeChars.value[i].length;
-    if (count === endIdx) return true;
-  }
-  return false;
-}
-
-function scheduleNextChar() {
+function scheduleNextParagraph() {
   clearRevealTimer();
   if (effectiveTab.value !== 'history') return;
   if (isNarrativeComplete.value) return;
-  if (props.reducedMotion || props.alreadySeenHistory || totalNarrativeChars.value === 0) {
+  const total = props.node.narrative.length;
+  if (props.reducedMotion || props.alreadySeenHistory || total === 0) {
     finishNarrativeReveal();
     return;
   }
-  // When voiced narration audio drives progress, do not run the timer.
-  if (props.narrativeProgress !== undefined) return;
+  // When voiced narration audio is buffering or driving progress, do not run the timer.
+  if (props.narrativePending || props.narrativeSync !== null) return;
   if (props.paused) return;
 
-  if (revealedCount.value >= totalNarrativeChars.value) {
+  if (revealedParagraphCount.value === 0) {
+    revealedParagraphCount.value = 1;
+    activeParagraphIndex.value = 0;
+  }
+
+  const currentIdx = Math.max(0, Math.min(total - 1, revealedParagraphCount.value - 1));
+  const paraLen = (props.node.narrative[currentIdx] ?? '').length;
+  const delayMs = Math.max(2400, paraLen * 140);
+
+  revealTimer = window.setTimeout(() => {
+    if (revealedParagraphCount.value >= total) {
+      finishNarrativeReveal();
+    } else {
+      revealedParagraphCount.value += 1;
+      activeParagraphIndex.value = revealedParagraphCount.value - 1;
+      scheduleNextParagraph();
+    }
+  }, delayMs);
+}
+
+function applyNarrativeSync(sync: { paragraphIndex: number; paragraphProgress: number }) {
+  const total = props.node.narrative.length;
+  if (total === 0) {
     finishNarrativeReveal();
     return;
   }
+  const idx =
+    sync.paragraphIndex >= 0
+      ? Math.min(total - 1, sync.paragraphIndex)
+      : Math.min(total - 1, Math.floor(Math.max(0, Math.min(0.9999, sync.paragraphProgress)) * total));
 
-  const delay =
-    revealedCount.value > 0 && isEndOfParagraph(revealedCount.value)
-      ? PARAGRAPH_PAUSE_MS
-      : CHAR_INTERVAL_MS;
+  if (idx >= total - 1 && sync.paragraphProgress >= 1) {
+    revealedParagraphCount.value = total;
+    activeParagraphIndex.value = -1;
+    isNarrativeComplete.value = true;
+    return;
+  }
 
-  revealTimer = window.setTimeout(() => {
-    revealedCount.value += 1;
-    if (revealedCount.value >= totalNarrativeChars.value) {
-      finishNarrativeReveal();
-    } else {
-      scheduleNextChar();
-    }
-  }, delay);
+  revealedParagraphCount.value = Math.max(revealedParagraphCount.value, idx + 1);
+  activeParagraphIndex.value = idx;
 }
 
 function resetAndStartReveal() {
@@ -276,22 +235,25 @@ function resetAndStartReveal() {
   emittedForNodeKey = '';
   if (effectiveTab.value !== 'history') return;
 
-  if (props.reducedMotion || props.alreadySeenHistory || totalNarrativeChars.value === 0) {
+  if (props.reducedMotion || props.alreadySeenHistory || props.node.narrative.length === 0) {
     finishNarrativeReveal();
     return;
   }
 
-  if (props.narrativeProgress !== undefined) {
-    revealedCount.value = Math.round(
-      Math.max(0, Math.min(1, props.narrativeProgress)) * totalNarrativeChars.value,
-    );
-    isNarrativeComplete.value = props.narrativeProgress >= 1;
+  if (props.narrativeSync !== null) {
+    revealedParagraphCount.value = 0;
+    activeParagraphIndex.value = -1;
+    isNarrativeComplete.value = false;
+    applyNarrativeSync(props.narrativeSync);
     return;
   }
 
-  revealedCount.value = 0;
+  revealedParagraphCount.value = 0;
+  activeParagraphIndex.value = -1;
   isNarrativeComplete.value = false;
-  scheduleNextChar();
+  if (!props.narrativePending) {
+    scheduleNextParagraph();
+  }
 }
 
 function handleRevealAllClick() {
@@ -300,32 +262,36 @@ function handleRevealAllClick() {
 }
 
 watch(
-  () => props.narrativeProgress,
-  (prog) => {
+  () => props.narrativeSync,
+  (sync) => {
     if (effectiveTab.value !== 'history') return;
     if (props.alreadySeenHistory || props.reducedMotion) return;
-    if (prog === undefined) {
-      if (!isNarrativeComplete.value && !props.paused) {
-        scheduleNextChar();
+    if (!sync) {
+      if (!props.narrativePending && !isNarrativeComplete.value && !props.paused) {
+        scheduleNextParagraph();
       }
       return;
     }
     clearRevealTimer();
-    const clamped = Math.max(0, Math.min(1, prog));
-    revealedCount.value = Math.max(
-      revealedCount.value,
-      Math.round(clamped * totalNarrativeChars.value),
-    );
-    if (clamped >= 1 && !isNarrativeComplete.value) {
-      isNarrativeComplete.value = true;
+    applyNarrativeSync(sync);
+  },
+);
+
+watch(
+  () => props.narrativePending,
+  (pending, prevPending) => {
+    if (effectiveTab.value !== 'history') return;
+    if (pending) {
+      clearRevealTimer();
+    } else if (prevPending && props.narrativeSync === null && !isNarrativeComplete.value && !props.paused) {
+      scheduleNextParagraph();
     }
   },
 );
 
 watch(
-  () => [props.node.id, effectiveTab.value] as const,
+  () => [props.node.id, effectiveTab.value, props.narrativeSessionKey] as const,
   ([, tab]) => {
-    closeAnnotation();
     if (tab === 'history') {
       resetAndStartReveal();
     } else {
@@ -342,7 +308,7 @@ watch(
     if (isPaused) {
       clearRevealTimer();
     } else if (!isNarrativeComplete.value) {
-      scheduleNextChar();
+      scheduleNextParagraph();
     }
   },
 );
@@ -356,15 +322,9 @@ watch(
   },
 );
 
-onMounted(() => {
-  document.addEventListener('click', handleDocumentClick);
-  window.addEventListener('keydown', handleKeydown);
-});
-
 onBeforeUnmount(() => {
   clearRevealTimer();
-  document.removeEventListener('click', handleDocumentClick);
-  window.removeEventListener('keydown', handleKeydown);
+  poemLineEls.clear();
 });
 </script>
 
@@ -432,7 +392,12 @@ onBeforeUnmount(() => {
     </header>
 
     <!-- Main editorial breathing room -->
-    <div class="stage-body">
+    <div
+      ref="stageBodyRef"
+      class="stage-body"
+      @wheel.passive="markUserScroll"
+      @touchmove.passive="markUserScroll"
+    >
       <Transition name="phase-fade" mode="out-in">
         <!-- HISTORY / INTRO -->
         <section
@@ -459,19 +424,16 @@ onBeforeUnmount(() => {
             @click="handleRevealAllClick"
           >
             <p
-              v-for="(chars, pIdx) in narrativeChars"
+              v-for="(para, pIdx) in node.narrative"
               :key="`${node.id}-p-${pIdx}`"
               class="narrative-para"
-            >
-              <span
-                v-for="(ch, cIdx) in chars"
-                :key="cIdx"
-                class="ink-char"
-                :class="{
-                  'is-shown': paragraphOffsets[pIdx] + cIdx < revealedCount,
-                }"
-              >{{ ch }}</span>
-            </p>
+              :class="{
+                'is-hidden': !isNarrativeComplete && pIdx >= revealedParagraphCount,
+                'is-past': !isNarrativeComplete && activeParagraphIndex >= 0 && pIdx < activeParagraphIndex,
+                'is-active': !isNarrativeComplete && pIdx === activeParagraphIndex,
+                'is-done': isNarrativeComplete,
+              }"
+            >{{ para }}</p>
           </div>
 
           <div class="inline-action">
@@ -492,6 +454,14 @@ onBeforeUnmount(() => {
             >
               轻点展开全文
             </button>
+            <button
+              v-else-if="node.narrativeAudioUrl"
+              type="button"
+              class="reveal-hint-btn"
+              @click="emit('replay-narrative')"
+            >
+              重听旁白
+            </button>
           </div>
         </section>
 
@@ -502,7 +472,6 @@ onBeforeUnmount(() => {
           class="panel panel-poem"
           :class="{
             'is-long': isLongPoem,
-            'is-vertical': useVerticalLayout,
           }"
         >
           <header
@@ -528,52 +497,31 @@ onBeforeUnmount(() => {
 
             <div class="poem-title-row">
               <h2 class="poem-title">{{ poem.title }}</h2>
-              <span class="seal-mark seal-inline" aria-hidden="true">诗</span>
             </div>
-
-            <p v-if="poem.subtitle" class="poem-subtitle">{{ poem.subtitle }}</p>
 
             <div class="poem-byline">
               <span class="poem-dynasty">{{ poem.dynasty }}</span>
               <span class="meta-sep" aria-hidden="true">·</span>
               <span class="poem-author">{{ poem.author }}</span>
-              <span v-if="poem.authorDates" class="poem-dates">
-                （{{ poem.authorDates }}）
-              </span>
             </div>
-
-            <div class="poem-dating">
-              <span class="dating-item">
-                <em class="dating-label">创作</em>
-                {{ poem.compositionYear }}
-              </span>
-              <span v-if="showDepictedBadge" class="dating-item dating-depicted">
-                <em class="dating-label">描写</em>
-                {{ poem.depictedPeriod }}
-              </span>
-            </div>
-
-            <p v-if="poem.certaintyNote" class="certainty-note">
-              注：{{ poem.certaintyNote }}
-            </p>
           </header>
 
           <div class="hairline hairline-center" aria-hidden="true" />
 
-          <div ref="poemLinesRef" class="poem-lines-shell">
+          <div class="poem-lines-shell">
             <div
               class="poem-lines"
-              :class="{ 'vertical-columns': useVerticalLayout }"
               role="list"
               aria-label="诗句"
             >
               <div
-                v-for="(parsed, idx) in parsedPoemLines"
+                v-for="(line, idx) in poem.lines"
                 :key="`${poem.id}-${idx}`"
                 role="listitem"
                 class="poem-line-wrap"
               >
                 <div
+                  :ref="(el) => setPoemLineRef(idx, el)"
                   role="button"
                   tabindex="0"
                   class="poem-line"
@@ -587,27 +535,10 @@ onBeforeUnmount(() => {
                   @keydown.enter.prevent="handleLineClick(idx)"
                   @keydown.space.prevent="handleLineClick(idx)"
                 >
-                  <span class="poem-line-text">
-                    <template v-for="(seg, sIdx) in parsed.segments" :key="sIdx">
-                      <span
-                        v-if="seg.annotation"
-                        class="pc-annot-term"
-                        :class="{
-                          'is-open': activeAnnotationKey === `${poem.id}-${idx}-${sIdx}`,
-                        }"
-                        role="button"
-                        tabindex="0"
-                        :aria-label="`注释：${seg.annotation.term}`"
-                        :title="seg.annotation.reading ? `${seg.annotation.term}（${seg.annotation.reading}）` : seg.annotation.term"
-                        @click="handleAnnotClick(idx, sIdx, seg.annotation, $event)"
-                        @keydown.enter.stop.prevent="handleAnnotClick(idx, sIdx, seg.annotation, $event as unknown as MouseEvent)"
-                      >{{ seg.text }}</span>
-                      <template v-else>{{ seg.text }}</template>
-                    </template>
-                  </span>
+                  <span class="poem-line-text">{{ line.text }}</span>
 
                   <span
-                    v-if="idx === activeLineIndex && !useVerticalLayout"
+                    v-if="idx === activeLineIndex"
                     class="line-progress-track"
                     aria-hidden="true"
                   >
@@ -619,41 +550,7 @@ onBeforeUnmount(() => {
                 </div>
               </div>
             </div>
-
-            <!-- Restrained floating gloss popover -->
-            <Transition name="gloss-fade">
-              <aside
-                v-if="activeAnnotation"
-                class="gloss-bar"
-                role="note"
-                aria-label="词句注释"
-              >
-                <div class="gloss-head">
-                  <strong class="gloss-term">{{ activeAnnotation.term }}</strong>
-                  <span v-if="activeAnnotation.reading" class="gloss-reading">
-                    {{ activeAnnotation.reading }}
-                  </span>
-                  <button
-                    type="button"
-                    class="gloss-close"
-                    aria-label="关闭注释"
-                    @click="closeAnnotation"
-                  >
-                    ×
-                  </button>
-                </div>
-                <p class="gloss-note">{{ activeAnnotation.note }}</p>
-              </aside>
-            </Transition>
           </div>
-
-          <p class="poem-hint">
-            {{
-              poem.annotations && poem.annotations.length > 0
-                ? '轻点虚线词句可看简注 · 轻点诗行跳转朗诵'
-                : '轻点任意诗句可跳转朗诵'
-            }}
-          </p>
         </section>
 
         <!-- INSIGHT -->
@@ -685,6 +582,20 @@ onBeforeUnmount(() => {
           </nav>
 
           <h2 class="insight-heading">山河与诗心</h2>
+
+          <div class="poem-dating poem-dating-left">
+            <span class="dating-item">
+              <em class="dating-label">创作</em>
+              {{ poem.compositionYear }}
+            </span>
+            <span v-if="showDepictedBadge" class="dating-item dating-depicted">
+              <em class="dating-label">描写</em>
+              {{ poem.depictedPeriod }}
+            </span>
+          </div>
+          <p v-if="poem.certaintyNote" class="certainty-note certainty-note-left">
+            注：{{ poem.certaintyNote }}
+          </p>
 
           <div class="insight-grid">
             <article class="insight-block">
@@ -727,6 +638,7 @@ onBeforeUnmount(() => {
   flex-direction: column;
   padding: clamp(1rem, 2.5vw, 1.75rem) clamp(1.25rem, 4.5vw, 4rem) clamp(5.8rem, 11vh, 7.2rem);
   color: var(--pc-text-primary, #1f1c18);
+  text-shadow: var(--pc-text-halo, none);
   overflow: hidden;
 }
 
@@ -902,7 +814,7 @@ onBeforeUnmount(() => {
   font-family: var(--pc-font-latin, 'Cormorant Garamond', Georgia, serif);
   font-size: 0.88rem;
   letter-spacing: 0.14em;
-  color: var(--pc-text-muted, #6f685d);
+  color: var(--pc-text-secondary, #4a453c);
   cursor: pointer;
   transition: color 0.25s ease, border-color 0.25s ease;
 }
@@ -977,7 +889,7 @@ onBeforeUnmount(() => {
   font-family: var(--pc-font-serif, 'Noto Serif SC', 'Songti SC', serif);
   font-size: 0.78rem;
   letter-spacing: 0.16em;
-  color: var(--pc-text-muted, #6f685d);
+  color: var(--pc-text-secondary, #4a453c);
 }
 
 .hairline {
@@ -1030,19 +942,25 @@ onBeforeUnmount(() => {
   letter-spacing: 0.04em;
   color: var(--pc-text-primary, #1f1c18);
   text-align: justify;
-}
-
-.ink-char {
-  opacity: 0;
-  filter: blur(2px);
+  opacity: 0.95;
+  transform: translateY(0);
   transition:
-    opacity 0.26s ease-out,
-    filter 0.28s ease-out;
+    opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.ink-char.is-shown {
-  opacity: 0.94;
-  filter: blur(0);
+.narrative-para.is-hidden {
+  opacity: 0;
+  transform: translateY(8px);
+}
+
+.narrative-para.is-past {
+  opacity: 0.66;
+}
+
+.narrative-para.is-active,
+.narrative-para.is-done {
+  opacity: 0.98;
 }
 
 .inline-action {
@@ -1058,19 +976,20 @@ onBeforeUnmount(() => {
   appearance: none;
   background: transparent;
   border: none;
-  padding: 0.25rem 0.1rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--pc-text-secondary, #4a453c) 38%, transparent);
+  padding: 0.25rem 0.12rem;
   font-family: var(--pc-font-serif, 'Noto Serif SC', 'Songti SC', serif);
-  font-size: 0.74rem;
+  font-size: 0.76rem;
   letter-spacing: 0.16em;
-  color: var(--pc-text-muted, #6f685d);
-  opacity: 0.78;
+  color: var(--pc-text-secondary, #4a453c);
+  text-shadow: var(--pc-text-halo, none);
   cursor: pointer;
-  transition: opacity 0.25s ease, color 0.25s ease;
+  transition: color 0.25s ease, border-color 0.25s ease;
 }
 
 .reveal-hint-btn:hover {
-  opacity: 1;
-  color: var(--pc-text-primary, #1f1c18);
+  color: var(--pc-accent, #9a3b2e);
+  border-bottom-color: var(--pc-accent, #9a3b2e);
 }
 
 .ghost-link {
@@ -1100,6 +1019,7 @@ onBeforeUnmount(() => {
 .panel-poem {
   text-align: center;
   max-width: 48rem;
+  padding-block: 0.5rem 1.5rem;
 }
 
 .poem-header {
@@ -1207,15 +1127,6 @@ onBeforeUnmount(() => {
   gap: clamp(0.28rem, 0.85vh, 0.56rem);
 }
 
-.poem-lines.vertical-columns {
-  flex-direction: row-reverse;
-  justify-content: center;
-  align-items: flex-start;
-  gap: clamp(1rem, 2.2vw, 1.85rem);
-  padding: 0.6rem 0;
-  min-height: 13rem;
-}
-
 .poem-line-wrap {
   max-width: 100%;
 }
@@ -1230,23 +1141,13 @@ onBeforeUnmount(() => {
   line-height: 1.65;
   letter-spacing: 0.14em;
   color: var(--pc-text-secondary, #4a453c);
-  opacity: 0.64;
+  opacity: 0.72;
   cursor: pointer;
   user-select: none;
   transition:
     opacity 0.45s ease,
     color 0.45s ease,
     transform 0.45s ease;
-}
-
-.vertical-columns .poem-line {
-  writing-mode: vertical-rl;
-  text-orientation: upright;
-  padding: 0.35rem 0.22rem;
-  font-size: clamp(1.1rem, 2.1vw, 1.48rem);
-  letter-spacing: 0.22em;
-  line-height: 1.5;
-  max-height: 22rem;
 }
 
 .panel-poem.is-long .poem-line {
@@ -1271,28 +1172,6 @@ onBeforeUnmount(() => {
   transform: scale(1.02);
 }
 
-.vertical-columns .poem-line.is-active {
-  border-right: 1px solid var(--pc-accent, #9a3b2e);
-  transform: none;
-}
-
-.pc-annot-term {
-  border-bottom: 1px dotted color-mix(in srgb, var(--pc-accent, #9a3b2e) 65%, transparent);
-  cursor: help;
-  transition: color 0.2s ease, border-color 0.2s ease;
-}
-
-.vertical-columns .pc-annot-term {
-  border-bottom: none;
-  border-left: 1px dotted color-mix(in srgb, var(--pc-accent, #9a3b2e) 65%, transparent);
-}
-
-.pc-annot-term:hover,
-.pc-annot-term.is-open {
-  color: var(--pc-accent, #9a3b2e);
-  border-color: var(--pc-accent, #9a3b2e);
-}
-
 .line-progress-track {
   position: absolute;
   left: 0.65rem;
@@ -1312,77 +1191,11 @@ onBeforeUnmount(() => {
   transition: transform 0.14s linear;
 }
 
-/* Floating gloss note */
-.gloss-bar {
-  margin: 1.05rem auto 0;
-  max-width: 30rem;
-  padding: 0.7rem 0.95rem;
-  text-align: left;
-  background: color-mix(in srgb, var(--pc-bg-mid, #eae4d8) 92%, transparent);
-  border: 1px solid color-mix(in srgb, var(--pc-text-primary, #1f1c18) 18%, transparent);
-  color: var(--pc-text-primary, #1f1c18);
-}
-
-.gloss-head {
-  display: flex;
-  align-items: baseline;
-  gap: 0.55rem;
-  margin-bottom: 0.28rem;
-}
-
-.gloss-term {
-  font-family: var(--pc-font-serif, 'Noto Serif SC', 'Songti SC', serif);
-  font-size: 0.88rem;
-  font-weight: 500;
-  color: var(--pc-accent, #9a3b2e);
-  letter-spacing: 0.08em;
-}
-
-.gloss-reading {
-  font-size: 0.76rem;
-  color: var(--pc-text-muted, #6f685d);
-  letter-spacing: 0.04em;
-}
-
-.gloss-close {
-  margin-left: auto;
-  appearance: none;
-  background: transparent;
-  border: none;
-  color: var(--pc-text-muted, #6f685d);
-  font-size: 1rem;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.gloss-close:hover {
-  color: var(--pc-text-primary, #1f1c18);
-}
-
-.gloss-note {
-  margin: 0;
-  font-size: 0.82rem;
-  line-height: 1.72;
-  color: var(--pc-text-secondary, #4a453c);
-}
-
-.gloss-fade-enter-active,
-.gloss-fade-leave-active {
-  transition: opacity 0.22s ease, transform 0.22s ease;
-}
-
-.gloss-fade-enter-from,
-.gloss-fade-leave-to {
-  opacity: 0;
-  transform: translateY(4px);
-}
-
 .poem-hint {
   margin: 1.25rem 0 0;
-  font-size: 0.7rem;
+  font-size: 0.72rem;
   letter-spacing: 0.16em;
-  color: var(--pc-text-muted, #6f685d);
-  opacity: 0.65;
+  color: var(--pc-text-secondary, #4a453c);
 }
 
 /* Insight view */
@@ -1393,6 +1206,18 @@ onBeforeUnmount(() => {
   font-weight: 400;
   letter-spacing: 0.16em;
   color: var(--pc-text-primary, #1f1c18);
+}
+
+.poem-dating-left {
+  justify-content: flex-start;
+  margin-top: -0.65rem;
+  margin-bottom: 1.15rem;
+}
+
+.certainty-note-left {
+  margin: -0.65rem 0 1.35rem;
+  max-width: none;
+  text-align: left;
 }
 
 .insight-grid {
@@ -1468,7 +1293,7 @@ onBeforeUnmount(() => {
 :global(.reduced-motion) .phase-fade-enter-active,
 :global(.reduced-motion) .phase-fade-leave-active,
 :global(.reduced-motion) .poem-line,
-:global(.reduced-motion) .ink-char {
+:global(.reduced-motion) .narrative-para {
   transition-duration: 0.08s;
   transform: none !important;
   filter: none !important;
@@ -1479,7 +1304,19 @@ onBeforeUnmount(() => {
     display: none;
   }
 
-  .insight-grid {
+  .poem-dating-left {
+  justify-content: flex-start;
+  margin-top: -0.65rem;
+  margin-bottom: 1.15rem;
+}
+
+.certainty-note-left {
+  margin: -0.65rem 0 1.35rem;
+  max-width: none;
+  text-align: left;
+}
+
+.insight-grid {
     grid-template-columns: 1fr;
     gap: 1.4rem;
   }
@@ -1498,27 +1335,6 @@ onBeforeUnmount(() => {
   .panel-poem.is-long .poem-line {
     font-size: 0.92rem;
     letter-spacing: 0.05em;
-  }
-}
-
-/* Graceful fallback to horizontal on narrow mobile */
-@media (max-width: 559px) {
-  .poem-lines.vertical-columns {
-    flex-direction: column;
-    align-items: center;
-    gap: 0.45rem;
-    min-height: 0;
-  }
-
-  .vertical-columns .poem-line {
-    writing-mode: horizontal-tb;
-    text-orientation: mixed;
-    max-height: none;
-    letter-spacing: 0.08em;
-  }
-
-  .vertical-columns .poem-line.is-active {
-    border-right: none;
   }
 }
 </style>

@@ -9,7 +9,7 @@ export interface RecitationCallbacks {
 }
 
 export interface NarrativeCallbacks {
-  onProgress?: (progress01: number, paragraphIndex: number) => void;
+  onProgress?: (paragraphIndex: number, paragraphProgress: number) => void;
   onComplete?: () => void;
   onError?: (msg: string) => void;
 }
@@ -24,6 +24,8 @@ function estimateLineDurationMs(text: string, rate: number): number {
   const baseMs = Math.max(900, cjkChars * 420 + puncts * 240 + otherChars * 110);
   return Math.round(baseMs / safeRate);
 }
+
+const PRELOAD_CACHE_LIMIT = 6
 
 /**
  * Synchronized poem recitation engine with 3-tier priority:
@@ -52,19 +54,63 @@ export class RecitationEngine {
   private preloadCache: Map<string, HTMLAudioElement> = new Map();
 
   /**
-   * Lightweight metadata preload for upcoming poem recitation MP3s.
+   * Bounded LRU metadata preload for upcoming poem recitation / narrative MP3s.
    */
   preloadAudio(url?: string): void {
-    if (!url || typeof window === 'undefined' || this.preloadedUrls.has(url)) return;
-    this.preloadedUrls.add(url);
+    if (!url || typeof window === 'undefined') return
+    if (this.preloadCache.has(url)) {
+      const existing = this.preloadCache.get(url)!
+      this.preloadCache.delete(url)
+      this.preloadCache.set(url, existing)
+      return
+    }
+    while (this.preloadCache.size >= PRELOAD_CACHE_LIMIT) {
+      const oldestKey = this.preloadCache.keys().next().value
+      if (oldestKey === undefined) break
+      const oldest = this.preloadCache.get(oldestKey)
+      this.preloadCache.delete(oldestKey)
+      this.preloadedUrls.delete(oldestKey)
+      if (oldest) {
+        try {
+          oldest.pause()
+          oldest.src = ''
+        } catch {
+          // Ignore cleanup errors
+        }
+      }
+    }
+    this.preloadedUrls.add(url)
     try {
-      const audio = new Audio();
-      audio.preload = 'metadata';
-      audio.src = url;
-      this.preloadCache.set(url, audio);
+      const audio = new Audio()
+      audio.preload = 'metadata'
+      audio.src = url
+      this.preloadCache.set(url, audio)
     } catch {
+      this.preloadedUrls.delete(url)
       // Ignore preload errors in restricted environments
     }
+  }
+
+  private acquireAudioElement(url: string): { audio: HTMLAudioElement; reused: boolean } {
+    const cached = this.preloadCache.get(url)
+    if (cached) {
+      this.preloadCache.delete(url)
+      this.preloadedUrls.delete(url)
+      try {
+        cached.onended = null
+        cached.onerror = null
+        cached.pause()
+        cached.currentTime = 0
+      } catch {
+        // Ignore reset errors before playback
+      }
+      return { audio: cached, reused: true }
+    }
+    return { audio: new Audio(), reused: false }
+  }
+
+  canResumePoem(poemId: string): boolean {
+    return this.paused && !this.isNarrativeActive && this.poem?.id === poemId
   }
 
   // Speech / Timer state
@@ -165,12 +211,14 @@ export class RecitationEngine {
 
   private tryPlayAudioUrl(poem: PoemEntry, gen: number, startIndex: number): Promise<boolean> {
     return new Promise((resolve) => {
-      const audio = new Audio();
+      const { audio, reused } = this.acquireAudioElement(poem.audioUrl!);
       audio.preload = 'auto';
       audio.volume = this.volume;
       // Pre-rendered recitations are already paced calmly; map default 0.85 -> 1.0x native speed
       audio.playbackRate = Math.max(0.7, Math.min(1.45, this.rate / 0.85));
-      audio.src = poem.audioUrl!;
+      if (!reused) {
+        audio.src = poem.audioUrl!;
+      }
 
       let settled = false;
       const fail = () => {
@@ -244,9 +292,16 @@ export class RecitationEngine {
         audio.removeEventListener('error', fail);
       };
 
+      if (reused && audio.readyState >= 2) {
+        onCanPlay();
+        return;
+      }
+
       audio.addEventListener('canplay', onCanPlay, { once: true });
       audio.addEventListener('error', fail, { once: true });
-      audio.load();
+      if (!reused) {
+        audio.load();
+      }
     });
   }
 
@@ -534,11 +589,13 @@ export class RecitationEngine {
     const gen = ++this.generation;
 
     return new Promise((resolve) => {
-      const audio = new Audio();
+      const { audio, reused } = this.acquireAudioElement(audioUrl);
       audio.preload = 'auto';
       audio.volume = this.volume;
       audio.playbackRate = Math.max(0.7, Math.min(1.45, this.rate / 0.85));
-      audio.src = audioUrl;
+      if (!reused) {
+        audio.src = audioUrl;
+      }
 
       let settled = false;
       const cleanupListeners = () => {
@@ -582,7 +639,7 @@ export class RecitationEngine {
           if (gen !== this.generation) return;
           this.cancelRaf();
           const lastIdx = Math.max(0, this.narrativeTimings.length - 1);
-          this.narrativeCallbacks.onProgress?.(1, lastIdx);
+          this.narrativeCallbacks.onProgress?.(lastIdx, 1);
           this.playing = false;
           this.isNarrativeActive = false;
           this.narrativeCallbacks.onComplete?.();
@@ -611,9 +668,16 @@ export class RecitationEngine {
         });
       };
 
+      if (reused && audio.readyState >= 2) {
+        onCanPlay();
+        return;
+      }
+
       audio.addEventListener('canplay', onCanPlay, { once: true });
       audio.addEventListener('error', onLoadError, { once: true });
-      audio.load();
+      if (!reused) {
+        audio.load();
+      }
     });
   }
 
@@ -630,8 +694,8 @@ export class RecitationEngine {
           ? timings[timings.length - 1].endSec
           : 1;
 
-      let paragraphIdx = 0;
-      let overallProgress = 0;
+      let paragraphIdx = -1;
+      let paragraphProgress = 0;
 
       if (timings.length > 0) {
         const count = timings.length;
@@ -641,27 +705,27 @@ export class RecitationEngine {
           const dur = Math.max(0.05, seg.endSec - seg.startSec);
           if (t < seg.startSec) {
             paragraphIdx = i;
-            overallProgress = i / count;
+            paragraphProgress = 0;
             found = true;
             break;
           }
           if (t >= seg.startSec && t < seg.endSec) {
             paragraphIdx = i;
-            const localProgress = Math.max(0, Math.min(1, (t - seg.startSec) / dur));
-            overallProgress = (i + localProgress) / count;
+            paragraphProgress = Math.max(0, Math.min(1, (t - seg.startSec) / dur));
             found = true;
             break;
           }
         }
         if (!found) {
           paragraphIdx = count - 1;
-          overallProgress = 1;
+          paragraphProgress = 1;
         }
       } else {
-        overallProgress = Math.max(0, Math.min(1, t / Math.max(0.05, totalDur)));
+        paragraphIdx = -1;
+        paragraphProgress = Math.max(0, Math.min(1, t / Math.max(0.05, totalDur)));
       }
 
-      this.narrativeCallbacks.onProgress?.(overallProgress, paragraphIdx);
+      this.narrativeCallbacks.onProgress?.(paragraphIdx, paragraphProgress);
 
       if (this.playing && !this.paused && this.isNarrativeActive) {
         this.rafId = window.requestAnimationFrame(tick);

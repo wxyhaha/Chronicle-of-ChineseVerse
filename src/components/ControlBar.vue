@@ -9,7 +9,6 @@ const props = withDefaults(
     canNext: boolean;
     autoPlay: boolean;
     reducedMotion: boolean;
-    verticalPoem?: boolean;
     lineIndex?: number;
     totalLines?: number;
     muted: boolean;
@@ -19,7 +18,6 @@ const props = withDefaults(
     audioStatus: AudioStatus;
   }>(),
   {
-    verticalPoem: false,
     lineIndex: -1,
     totalLines: 0,
   },
@@ -32,7 +30,6 @@ const emit = defineEmits<{
   (e: 'replay-poem'): void;
   (e: 'toggle-autoplay'): void;
   (e: 'toggle-reduced-motion'): void;
-  (e: 'toggle-vertical-poem'): void;
   (e: 'toggle-mute'): void;
   (e: 'update-volume', key: keyof AudioVolumes, value: number): void;
   (e: 'update-speech-rate', value: number): void;
@@ -173,18 +170,8 @@ defineExpose({ closeMixer });
       </button>
     </div>
 
-    <!-- Right: mode, layout, audio mixer, reduced motion -->
+    <!-- Right: mode, audio mixer, reduced motion -->
     <div class="ctrl-right">
-      <button
-        type="button"
-        class="ctrl-text-btn hide-sm"
-        :class="{ active: verticalPoem }"
-        :title="verticalPoem ? '切换为横排诗句' : '切换为古典竖排（短诗）'"
-        @click="emit('toggle-vertical-poem')"
-      >
-        {{ verticalPoem ? '竖排' : '横排' }}
-      </button>
-
       <button
         type="button"
         class="ctrl-text-btn hide-sm"
@@ -315,14 +302,6 @@ defineExpose({ closeMixer });
                 @click="emit('toggle-reduced-motion')"
               >
                 静景
-              </button>
-              <button
-                type="button"
-                class="ctrl-text-btn"
-                :class="{ active: verticalPoem }"
-                @click="emit('toggle-vertical-poem')"
-              >
-                {{ verticalPoem ? '竖排' : '横排' }}
               </button>
             </div>
           </div>

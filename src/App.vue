@@ -19,19 +19,22 @@ import type {
 import { ALL_NODES, ERAS, getEraById, getEraStartNodeIndex } from './data';
 import { AudioManager } from './audio/audioManager';
 import { getTransitionConfig } from './visuals/transitions';
+import { formatHashRoute, parseHashRoute } from './utils/hashRoute';
 import InkCanvas from './components/InkCanvas.vue';
 import ChapterTransition from './components/ChapterTransition.vue';
 import IntroOverlay from './components/IntroOverlay.vue';
 import StageContent from './components/StageContent.vue';
 import TimelineBar from './components/TimelineBar.vue';
 import ControlBar from './components/ControlBar.vue';
+import IndexDrawer from './components/IndexDrawer.vue';
+import EraOverviewDrawer from './components/EraOverviewDrawer.vue';
+import FinaleCurtain from './components/FinaleCurtain.vue';
 
 const STORAGE_KEY = 'poetic-china:settings:v1';
 
 const DEFAULT_SETTINGS: PlayerSettings = {
   autoPlay: true,
   reducedMotion: false,
-  verticalPoem: false,
   speechRate: 0.85,
   volumes: {
     recitation: 0.9,
@@ -41,6 +44,13 @@ const DEFAULT_SETTINGS: PlayerSettings = {
   muted: false,
 };
 
+function getSystemReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false;
+  }
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
 function loadSettings(): PlayerSettings {
   if (typeof window === 'undefined') return { ...DEFAULT_SETTINGS, volumes: { ...DEFAULT_SETTINGS.volumes } };
   try {
@@ -48,7 +58,7 @@ function loadSettings(): PlayerSettings {
     if (!raw) {
       return {
         ...DEFAULT_SETTINGS,
-        reducedMotion: false,
+        reducedMotion: getSystemReducedMotion(),
         volumes: { ...DEFAULT_SETTINGS.volumes },
       };
     }
@@ -56,9 +66,7 @@ function loadSettings(): PlayerSettings {
     return {
       autoPlay: typeof parsed.autoPlay === 'boolean' ? parsed.autoPlay : DEFAULT_SETTINGS.autoPlay,
       reducedMotion:
-        typeof parsed.reducedMotion === 'boolean' ? parsed.reducedMotion : false,
-      verticalPoem:
-        typeof parsed.verticalPoem === 'boolean' ? parsed.verticalPoem : false,
+        typeof parsed.reducedMotion === 'boolean' ? parsed.reducedMotion : getSystemReducedMotion(),
       speechRate:
         typeof parsed.speechRate === 'number'
           ? Math.max(0.6, Math.min(1.25, parsed.speechRate))
@@ -81,13 +89,42 @@ function clamp01(v: number): number {
 
 const settings = reactive<PlayerSettings>(loadSettings());
 
+function resolveHashIndices(hash: string): { nodeIndex: number; poemIndex: number } | null {
+  const parsed = parseHashRoute(hash);
+  if (!parsed) return null;
+  const nodeIndex = ALL_NODES.findIndex((n) => n.id === parsed.nodeId);
+  if (nodeIndex < 0) return null;
+  const node = ALL_NODES[nodeIndex];
+  const poemIndex = parsed.poemId
+    ? Math.max(0, node.poems.findIndex((p) => p.id === parsed.poemId))
+    : 0;
+  return { nodeIndex, poemIndex };
+}
+
+const initialHashTarget =
+  typeof window !== 'undefined' ? resolveHashIndices(window.location.hash) : null;
+
+const totalPoemsCount = computed(() =>
+  ALL_NODES.reduce((sum, node) => sum + node.poems.length, 0),
+);
+
 const hasEntered = ref(false);
-const activeNodeIndex = ref(0);
-const activePoemIndex = ref(0);
+const activeNodeIndex = ref(initialHashTarget?.nodeIndex ?? 0);
+const activePoemIndex = ref(initialHashTarget?.poemIndex ?? 0);
+const enteredFromDeepLink = ref(Boolean(initialHashTarget));
 const phase = ref<PlaybackPhase>('intro');
 const activeLineIndex = ref(-1);
 const lineProgress = ref(0);
 const isPlaying = ref(false);
+
+const introTargetHint = computed(() => {
+  if (!enteredFromDeepLink.value) return '';
+  const node = ALL_NODES[activeNodeIndex.value];
+  if (!node) return '';
+  const era = getEraById(node.eraId);
+  const poem = node.poems[activePoemIndex.value];
+  return poem ? `${era.name} · ${node.title}《${poem.title}》` : `${era.name} · ${node.title}`;
+});
 
 const chapterVeilVisible = ref(false);
 const chapterVeilEra = ref<EraDefinition | null>(null);
@@ -98,7 +135,9 @@ const showFinale = ref(false);
 const seenHistoryNodeIds = reactive(new Set<string>());
 
 const narrativeVoiceActive = ref(false);
-const narrativeVoiceProgress = ref(0);
+const narrativeVoicePending = ref(false);
+const narrativeSync = ref<{ paragraphIndex: number; paragraphProgress: number } | null>(null);
+const narrativeSessionKey = ref(0);
 
 const controlsIdle = ref(false);
 
@@ -114,6 +153,7 @@ const audioStatus = ref<AudioStatus>(audioManager.getStatus());
 let phaseTimer: number | null = null;
 let veilTimer: number | null = null;
 let idleTimer: number | null = null;
+let narrativePendingTimer: number | null = null;
 const preloadedUrls = new Set<string>();
 let flowToken = 0;
 let historyNarrativeComplete = false;
@@ -144,11 +184,19 @@ function syncAudioStatus() {
   audioStatus.value = audioManager.getStatus();
 }
 
+function clearNarrativePendingTimer() {
+  if (narrativePendingTimer !== null) {
+    window.clearTimeout(narrativePendingTimer);
+    narrativePendingTimer = null;
+  }
+}
+
 function clearPhaseTimer() {
   if (phaseTimer !== null) {
     window.clearTimeout(phaseTimer);
     phaseTimer = null;
   }
+  clearNarrativePendingTimer();
 }
 
 function clearVeilTimer() {
@@ -230,7 +278,9 @@ async function startHistoryPhase(token: number) {
   lineProgress.value = 0;
   historyNarrativeComplete = false;
   narrativeVoiceActive.value = false;
-  narrativeVoiceProgress.value = 0;
+  narrativeVoicePending.value = false;
+  narrativeSync.value = null;
+  narrativeSessionKey.value += 1;
   phase.value = 'history';
   syncAudioStatus();
 
@@ -242,18 +292,31 @@ async function startHistoryPhase(token: number) {
     !seenHistoryNodeIds.has(node.id);
 
   if (shouldSpeakHistory && node.narrativeAudioUrl) {
+    narrativeVoicePending.value = true;
+    narrativePendingTimer = window.setTimeout(() => {
+      narrativePendingTimer = null;
+      if (token === flowToken && phase.value === 'history' && !narrativeVoiceActive.value) {
+        narrativeVoicePending.value = false;
+      }
+    }, 3500);
+
     const started = await audioManager.playNarrative(
       node.narrativeAudioUrl,
       node.narrativeTimings ?? [],
       {
-        onProgress: (progress01) => {
+        onProgress: (paragraphIndex, paragraphProgress) => {
           if (token !== flowToken || phase.value !== 'history') return;
+          clearNarrativePendingTimer();
+          narrativeVoicePending.value = false;
           narrativeVoiceActive.value = true;
-          narrativeVoiceProgress.value = progress01;
+          narrativeSync.value = { paragraphIndex, paragraphProgress };
         },
         onComplete: () => {
           if (token !== flowToken || phase.value !== 'history') return;
-          narrativeVoiceProgress.value = 1;
+          clearNarrativePendingTimer();
+          narrativeVoicePending.value = false;
+          const lastIdx = Math.max(0, (node.narrativeTimings?.length ?? node.narrative.length) - 1);
+          narrativeSync.value = { paragraphIndex: lastIdx, paragraphProgress: 1 };
           narrativeVoiceActive.value = false;
           historyNarrativeComplete = true;
           seenHistoryNodeIds.add(node.id);
@@ -262,15 +325,20 @@ async function startHistoryPhase(token: number) {
         },
         onError: () => {
           if (token !== flowToken) return;
+          clearNarrativePendingTimer();
+          narrativeVoicePending.value = false;
           narrativeVoiceActive.value = false;
           syncAudioStatus();
         },
       },
     );
+    clearNarrativePendingTimer();
     if (token !== flowToken || phase.value !== 'history') {
+      narrativeVoicePending.value = false;
       if (started) audioManager.stopRecitation();
       return;
     }
+    narrativeVoicePending.value = false;
     if (started) {
       narrativeVoiceActive.value = true;
     }
@@ -288,20 +356,38 @@ function schedulePostHistoryAdvance(token: number, delayMs = 2800) {
 }
 
 function handleNarrativeComplete() {
+  clearNarrativePendingTimer();
+  narrativeVoicePending.value = false;
   if (narrativeVoiceActive.value) {
     audioManager.stopRecitation();
     narrativeVoiceActive.value = false;
-    narrativeVoiceProgress.value = 1;
+    const lastIdx = Math.max(0, (activeNode.value.narrativeTimings?.length ?? activeNode.value.narrative.length) - 1);
+    narrativeSync.value = { paragraphIndex: lastIdx, paragraphProgress: 1 };
   }
   historyNarrativeComplete = true;
   seenHistoryNodeIds.add(activeNode.value.id);
   schedulePostHistoryAdvance(flowToken, 1800);
 }
 
+function handleReplayNarrative() {
+  bumpIdleTimer();
+  const node = activeNode.value;
+  if (!node.narrativeAudioUrl) return;
+  if (settings.muted) {
+    settings.muted = false;
+    audioManager.setMuted(false);
+  }
+  seenHistoryNodeIds.delete(node.id);
+  isPlaying.value = true;
+  const token = ++flowToken;
+  void startHistoryPhase(token);
+}
+
 async function startPoemPhase(token: number, startLine = 0) {
   clearPhaseTimer();
+  narrativeVoicePending.value = false;
   narrativeVoiceActive.value = false;
-  narrativeVoiceProgress.value = 0;
+  narrativeSync.value = null;
   seenHistoryNodeIds.add(activeNode.value.id);
   showFinale.value = false;
   phase.value = 'poem';
@@ -396,8 +482,9 @@ function goToNode(targetIndex: number, opts: { autoStart?: boolean; poemIndex?: 
   clearPhaseTimer();
   clearVeilTimer();
   audioManager.stopRecitation();
+  narrativeVoicePending.value = false;
   narrativeVoiceActive.value = false;
-  narrativeVoiceProgress.value = 0;
+  narrativeSync.value = null;
   showIndexDrawer.value = false;
   showEraOverview.value = false;
   showFinale.value = false;
@@ -500,18 +587,25 @@ function handleTogglePlay() {
   isPlaying.value = true;
   audioManager.resumeAll();
 
-  const token = ++flowToken;
   if (phase.value === 'poem') {
+    if (audioManager.canResumePoem(activePoem.value.id)) {
+      syncAudioStatus();
+      return;
+    }
+    const token = ++flowToken;
     const startIdx = activeLineIndex.value >= 0 ? activeLineIndex.value : 0;
     void startPoemPhase(token, startIdx);
   } else if (phase.value === 'history') {
+    const token = ++flowToken;
     // StageContent automatically resumes character reveal when paused becomes false.
     if (historyNarrativeComplete) {
       schedulePostHistoryAdvance(token);
     }
   } else if (phase.value === 'insight') {
+    const token = ++flowToken;
     startInsightPhase(token);
   } else {
+    const token = ++flowToken;
     startHistoryPhase(token);
   }
   syncAudioStatus();
@@ -646,11 +740,6 @@ function handleStayOnFinal() {
   showFinale.value = false;
 }
 
-function handleToggleVerticalPoem() {
-  settings.verticalPoem = !settings.verticalPoem;
-  bumpIdleTimer();
-}
-
 function handleKeydown(e: KeyboardEvent) {
   if (!hasEntered.value) return;
 
@@ -712,7 +801,6 @@ watch(
   () => [
     settings.autoPlay,
     settings.reducedMotion,
-    settings.verticalPoem,
     settings.speechRate,
     settings.muted,
     settings.volumes.recitation,
@@ -724,8 +812,82 @@ watch(
   },
 );
 
+function syncUrlHash() {
+  if (typeof window === 'undefined' || !hasEntered.value) return;
+  const node = activeNode.value;
+  if (!node) return;
+  const poem = activePoem.value;
+  const nextHash = formatHashRoute(node.id, phase.value === 'poem' ? poem?.id : undefined);
+  if (window.location.hash !== nextHash) {
+    window.history.replaceState(null, '', nextHash);
+  }
+}
+
+function handleHashChange() {
+  const target = resolveHashIndices(window.location.hash);
+  if (!target) return;
+  if (target.nodeIndex === activeNodeIndex.value && target.poemIndex === activePoemIndex.value) {
+    return;
+  }
+  if (!hasEntered.value) {
+    activeNodeIndex.value = target.nodeIndex;
+    activePoemIndex.value = target.poemIndex;
+    enteredFromDeepLink.value = true;
+    return;
+  }
+  goToNode(target.nodeIndex, target.poemIndex > 0 ? { poemIndex: target.poemIndex } : {});
+}
+
+// Mobile horizontal swipe gesture for chapter navigation
+let touchStartX: number | null = null;
+let touchStartY: number | null = null;
+
+function isInteractiveTouchTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') {
+    return true;
+  }
+  return Boolean(target.closest('button, input, textarea, select, [role="dialog"]'));
+}
+
+function handleTouchStart(e: TouchEvent) {
+  if (!hasEntered.value || showIndexDrawer.value || showEraOverview.value || showFinale.value) {
+    touchStartX = null;
+    touchStartY = null;
+    return;
+  }
+  if (e.touches.length !== 1 || isInteractiveTouchTarget(e.target)) {
+    touchStartX = null;
+    touchStartY = null;
+    return;
+  }
+  touchStartX = e.touches[0].clientX;
+  touchStartY = e.touches[0].clientY;
+}
+
+function handleTouchEnd(e: TouchEvent) {
+  if (touchStartX === null || touchStartY === null || e.changedTouches.length !== 1) return;
+  const dx = e.changedTouches[0].clientX - touchStartX;
+  const dy = e.changedTouches[0].clientY - touchStartY;
+  touchStartX = null;
+  touchStartY = null;
+  if (Math.abs(dx) > 64 && Math.abs(dx) > Math.abs(dy) * 1.6) {
+    if (dx < 0) handleNextNode();
+    else handlePrevNode();
+  }
+}
+
+watch(
+  [hasEntered, activeNodeIndex, activePoemIndex, phase],
+  () => {
+    syncUrlHash();
+  },
+);
+
 onMounted(() => {
   window.addEventListener('keydown', handleKeydown);
+  window.addEventListener('hashchange', handleHashChange);
   window.addEventListener('pointermove', bumpIdleTimer, { passive: true });
   window.addEventListener('touchstart', bumpIdleTimer, { passive: true });
 });
@@ -736,6 +898,7 @@ onBeforeUnmount(() => {
   clearVeilTimer();
   clearIdleTimer();
   window.removeEventListener('keydown', handleKeydown);
+  window.removeEventListener('hashchange', handleHashChange);
   window.removeEventListener('pointermove', bumpIdleTimer);
   window.removeEventListener('touchstart', bumpIdleTimer);
   audioManager.dispose();
@@ -743,7 +906,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="app-shell">
+  <div
+    class="app-shell"
+    @touchstart.passive="handleTouchStart"
+    @touchend.passive="handleTouchEnd"
+  >
     <!-- Live generative ink-wash landscape -->
     <InkCanvas
       ref="inkCanvasRef"
@@ -754,13 +921,16 @@ onBeforeUnmount(() => {
       :reduced-motion="settings.reducedMotion"
       :paused="false"
       :background-image-url="activeNode.backgroundImageUrl"
-      :transition-key="activeNode.id"
     />
 
     <!-- Opening curtain -->
     <Transition name="curtain-fade">
       <IntroOverlay
         v-if="!hasEntered"
+        :era-count="ERAS.length"
+        :node-count="ALL_NODES.length"
+        :poem-count="totalPoemsCount"
+        :target-hint="introTargetHint"
         @enter="handleEnter"
       />
     </Transition>
@@ -780,13 +950,15 @@ onBeforeUnmount(() => {
         :paused="!isPlaying"
         :reduced-motion="settings.reducedMotion"
         :already-seen-history="seenHistoryNodeIds.has(activeNode.id)"
-        :vertical-poem="settings.verticalPoem"
-        :narrative-progress="narrativeVoiceActive ? narrativeVoiceProgress : undefined"
+        :narrative-sync="narrativeVoiceActive ? narrativeSync : null"
+        :narrative-pending="narrativeVoicePending"
+        :narrative-session-key="narrativeSessionKey"
         @select-phase="handleSelectPhase"
         @select-poem="handleSelectPoem"
         @jump-line="handleJumpLine"
         @advance="handleAdvanceFromInsight"
         @narrative-complete="handleNarrativeComplete"
+        @replay-narrative="handleReplayNarrative"
         @open-index="showIndexDrawer = true"
         @open-era-overview="showEraOverview = true"
       />
@@ -814,7 +986,6 @@ onBeforeUnmount(() => {
           :can-next="canNext"
           :auto-play="settings.autoPlay"
           :reduced-motion="settings.reducedMotion"
-          :vertical-poem="settings.verticalPoem"
           :line-index="activeLineIndex"
           :total-lines="activePoem.lines.length"
           :muted="settings.muted"
@@ -828,7 +999,6 @@ onBeforeUnmount(() => {
           @replay-poem="handleReplayPoem"
           @toggle-autoplay="handleToggleAutoPlay"
           @toggle-reduced-motion="handleToggleReducedMotion"
-          @toggle-vertical-poem="handleToggleVerticalPoem"
           @toggle-mute="handleToggleMute"
           @update-volume="handleUpdateVolume"
           @update-speech-rate="handleUpdateSpeechRate"
@@ -836,172 +1006,29 @@ onBeforeUnmount(() => {
       </footer>
 
       <!-- Full-Scroll Chapter Index Drawer -->
-      <Transition name="drawer-fade">
-        <div
-          v-if="showIndexDrawer"
-          class="index-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label="全卷目录"
-          @click.self="showIndexDrawer = false"
-        >
-          <aside class="index-drawer pc-scroll">
-            <header class="index-header">
-              <div>
-                <p class="index-eyebrow">Poetic China · Index</p>
-                <h2 class="index-title">全卷目录</h2>
-              </div>
-              <button
-                type="button"
-                class="index-close"
-                aria-label="关闭目录"
-                @click="showIndexDrawer = false"
-              >
-                关闭
-              </button>
-            </header>
-
-            <div class="index-body">
-              <section
-                v-for="era in ERAS"
-                :key="era.id"
-                class="index-era-group"
-              >
-                <h3 class="index-era-title">
-                  <span>{{ era.name }}</span>
-                  <span class="index-era-years">{{ era.yearRange }}</span>
-                </h3>
-
-                <ul class="index-node-list">
-                  <li
-                    v-for="(node, idx) in ALL_NODES"
-                    v-show="node.eraId === era.id"
-                    :key="node.id"
-                  >
-                    <button
-                      type="button"
-                      class="index-node-btn"
-                      :class="{ 'is-active': idx === activeNodeIndex }"
-                      @click="goToNode(idx)"
-                    >
-                      <span class="index-node-order">{{ String(idx + 1).padStart(2, '0') }}</span>
-                      <span class="index-node-main">
-                        <strong>{{ node.title }}</strong>
-                      </span>
-                      <span class="index-node-year">{{ node.yearRange }}</span>
-                    </button>
-
-                    <div v-if="node.poems.length > 0" class="index-node-poems">
-                      <button
-                        v-for="(p, pIdx) in node.poems"
-                        :key="p.id"
-                        type="button"
-                        class="index-poem-chip"
-                        :class="{
-                          'is-active': idx === activeNodeIndex && pIdx === activePoemIndex,
-                        }"
-                        @click="goToNode(idx, { poemIndex: pIdx })"
-                      >
-                        《{{ p.title }}》 · {{ p.author }}
-                      </button>
-                    </div>
-                  </li>
-                </ul>
-              </section>
-            </div>
-          </aside>
-        </div>
-      </Transition>
+      <IndexDrawer
+        :visible="showIndexDrawer"
+        :eras="ERAS"
+        :nodes="ALL_NODES"
+        :active-node-index="activeNodeIndex"
+        :active-poem-index="activePoemIndex"
+        @close="showIndexDrawer = false"
+        @select-node="(idx, pIdx) => goToNode(idx, pIdx !== undefined ? { poemIndex: pIdx } : {})"
+      />
 
       <!-- Era Overview & Key Events Drawer -->
-      <Transition name="drawer-fade">
-        <div
-          v-if="showEraOverview"
-          class="index-backdrop"
-          role="dialog"
-          aria-modal="true"
-          :aria-label="`${activeEra.name} 脉络与大事记`"
-          @click.self="showEraOverview = false"
-        >
-          <aside class="index-drawer pc-scroll">
-            <header class="index-header">
-              <div>
-                <p class="index-eyebrow">{{ activeEra.englishName }} · {{ activeEra.yearRange }}</p>
-                <h2 class="index-title">{{ activeEra.name }}</h2>
-              </div>
-              <button
-                type="button"
-                class="index-close"
-                aria-label="关闭本朝脉络"
-                @click="showEraOverview = false"
-              >
-                关闭
-              </button>
-            </header>
-
-            <div class="era-overview-body">
-              <p class="era-overview-summary">{{ activeEra.summary }}</p>
-
-              <section v-if="activeEra.eraComparison" class="era-comparison-box">
-                <h3 class="era-section-label">时代转向对比</h3>
-                <p class="era-comparison-text">{{ activeEra.eraComparison }}</p>
-              </section>
-
-              <section v-if="activeEra.keyEvents && activeEra.keyEvents.length > 0">
-                <h3 class="era-section-label">大事记</h3>
-                <ol class="era-timeline-list">
-                  <li
-                    v-for="(ev, eIdx) in activeEra.keyEvents"
-                    :key="eIdx"
-                    class="era-timeline-item"
-                  >
-                    <span class="era-ev-year">{{ ev.year }}</span>
-                    <div class="era-ev-content">
-                      <strong class="era-ev-title">{{ ev.title }}</strong>
-                      <p class="era-ev-detail">{{ ev.detail }}</p>
-                    </div>
-                  </li>
-                </ol>
-              </section>
-            </div>
-          </aside>
-        </div>
-      </Transition>
+      <EraOverviewDrawer
+        :visible="showEraOverview"
+        :era="activeEra"
+        @close="showEraOverview = false"
+      />
 
       <!-- Poetic Finale Curtain -->
-      <Transition name="curtain-fade">
-        <section
-          v-if="showFinale"
-          class="finale-curtain"
-          role="dialog"
-          aria-modal="true"
-          aria-label="全卷终"
-        >
-          <div class="finale-inner">
-            <div class="finale-seal" aria-hidden="true">终</div>
-            <p class="finale-en">Finis · Poetic China</p>
-            <h2 class="finale-title">全卷终 · 诗与山河</h2>
-            <div class="finale-rule" aria-hidden="true" />
-            <p class="finale-tagline">以诗为舟，已渡千年山河</p>
-            <div class="finale-actions">
-              <button
-                type="button"
-                class="finale-btn-primary"
-                @click="handleRestartJourney"
-              >
-                重游山河（从先秦再启）
-              </button>
-              <button
-                type="button"
-                class="finale-btn-secondary"
-                @click="handleStayOnFinal"
-              >
-                停驻此篇
-              </button>
-            </div>
-          </div>
-        </section>
-      </Transition>
+      <FinaleCurtain
+        :visible="showFinale"
+        @restart="handleRestartJourney"
+        @stay="handleStayOnFinal"
+      />
     </template>
 
     <!-- Cross-era chapter interstitial -->
@@ -1058,403 +1085,6 @@ onBeforeUnmount(() => {
 .curtain-fade-enter-from,
 .curtain-fade-leave-to {
   opacity: 0;
-}
-
-/* Full-scroll Chapter Index Drawer */
-.index-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  display: flex;
-  justify-content: flex-end;
-  background: color-mix(in srgb, var(--pc-ink, #23201c) 38%, transparent);
-}
-
-.index-drawer {
-  width: min(30rem, 92vw);
-  height: 100dvh;
-  padding: clamp(1.25rem, 3vw, 2rem);
-  background: color-mix(in srgb, var(--pc-bg-mid, #ece4d6) 96%, transparent);
-  border-left: 1px solid color-mix(in srgb, var(--pc-text-primary, #1f1c18) 18%, transparent);
-  color: var(--pc-text-primary, #1f1c18);
-  display: flex;
-  flex-direction: column;
-}
-
-.index-header {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  padding-bottom: 1rem;
-  margin-bottom: 1.25rem;
-  border-bottom: 1px solid color-mix(in srgb, var(--pc-text-primary, #1f1c18) 16%, transparent);
-  flex-shrink: 0;
-}
-
-.index-eyebrow {
-  margin: 0 0 0.25rem;
-  font-family: var(--pc-font-latin, 'Cormorant Garamond', Georgia, serif);
-  font-size: 0.72rem;
-  letter-spacing: 0.24em;
-  text-transform: uppercase;
-  color: var(--pc-text-muted, #6f685d);
-}
-
-.index-title {
-  margin: 0;
-  font-family: var(--pc-font-serif, 'Noto Serif SC', 'Songti SC', serif);
-  font-size: 1.4rem;
-  font-weight: 400;
-  letter-spacing: 0.18em;
-}
-
-.index-close {
-  appearance: none;
-  background: transparent;
-  border: none;
-  padding: 0.25rem 0.3rem;
-  font-family: var(--pc-font-serif, 'Noto Serif SC', 'Songti SC', serif);
-  font-size: 0.8rem;
-  letter-spacing: 0.14em;
-  color: var(--pc-text-muted, #6f685d);
-  cursor: pointer;
-}
-
-.index-close:hover {
-  color: var(--pc-accent, #9a3b2e);
-}
-
-.index-body {
-  display: flex;
-  flex-direction: column;
-  gap: 1.4rem;
-}
-
-.index-era-title {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  margin: 0 0 0.5rem;
-  font-family: var(--pc-font-serif, 'Noto Serif SC', 'Songti SC', serif);
-  font-size: 0.86rem;
-  font-weight: 500;
-  letter-spacing: 0.14em;
-  color: var(--pc-accent, #9a3b2e);
-}
-
-.index-era-years {
-  font-size: 0.7rem;
-  font-weight: 400;
-  color: var(--pc-text-muted, #6f685d);
-}
-
-.index-node-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-
-.index-node-btn {
-  width: 100%;
-  appearance: none;
-  background: transparent;
-  border: none;
-  border-bottom: 1px solid color-mix(in srgb, var(--pc-text-primary, #1f1c18) 8%, transparent);
-  padding: 0.62rem 0.35rem;
-  display: grid;
-  grid-template-columns: 1.8rem 1fr auto;
-  align-items: baseline;
-  gap: 0.55rem;
-  text-align: left;
-  color: var(--pc-text-primary, #1f1c18);
-  cursor: pointer;
-  transition: background-color 0.2s ease, color 0.2s ease;
-}
-
-.index-node-btn:hover {
-  background: color-mix(in srgb, var(--pc-accent, #9a3b2e) 8%, transparent);
-}
-
-.index-node-btn.is-active {
-  color: var(--pc-accent, #9a3b2e);
-  background: color-mix(in srgb, var(--pc-accent, #9a3b2e) 10%, transparent);
-}
-
-.index-node-order {
-  font-family: var(--pc-font-latin, 'Cormorant Garamond', Georgia, serif);
-  font-size: 0.8rem;
-  color: var(--pc-text-muted, #6f685d);
-}
-
-.index-node-main {
-  display: flex;
-  flex-direction: column;
-  gap: 0.14rem;
-  min-width: 0;
-}
-
-.index-node-main strong {
-  font-family: var(--pc-font-serif, 'Noto Serif SC', 'Songti SC', serif);
-  font-size: 0.88rem;
-  font-weight: 400;
-  letter-spacing: 0.06em;
-}
-
-.index-node-poem {
-  font-size: 0.72rem;
-  color: var(--pc-text-muted, #6f685d);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.index-node-year {
-  font-size: 0.68rem;
-  color: var(--pc-text-muted, #6f685d);
-  white-space: nowrap;
-}
-
-.index-node-poems {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem 0.65rem;
-  padding: 0.35rem 0.35rem 0.65rem 2.15rem;
-  border-bottom: 1px solid color-mix(in srgb, var(--pc-text-primary, #1f1c18) 8%, transparent);
-}
-
-.index-poem-chip {
-  appearance: none;
-  background: transparent;
-  border: none;
-  border-bottom: 1px solid transparent;
-  padding: 0.08rem 0;
-  font-family: var(--pc-font-serif, 'Noto Serif SC', 'Songti SC', serif);
-  font-size: 0.72rem;
-  color: var(--pc-text-secondary, #4a453c);
-  cursor: pointer;
-  transition: color 0.2s ease, border-color 0.2s ease;
-}
-
-.index-poem-chip:hover {
-  color: var(--pc-text-primary, #1f1c18);
-  border-bottom-color: color-mix(in srgb, var(--pc-text-primary, #1f1c18) 32%, transparent);
-}
-
-.index-poem-chip.is-active {
-  color: var(--pc-accent, #9a3b2e);
-  border-bottom-color: var(--pc-accent, #9a3b2e);
-}
-
-/* Era Overview Drawer */
-.era-overview-body {
-  display: flex;
-  flex-direction: column;
-  gap: 1.5rem;
-}
-
-.era-overview-summary {
-  margin: 0;
-  font-family: var(--pc-font-serif, 'Noto Serif SC', 'Songti SC', serif);
-  font-size: 0.94rem;
-  font-weight: 300;
-  line-height: 1.95;
-  color: var(--pc-text-primary, #1f1c18);
-}
-
-.era-section-label {
-  margin: 0 0 0.65rem;
-  font-family: var(--pc-font-serif, 'Noto Serif SC', 'Songti SC', serif);
-  font-size: 0.78rem;
-  font-weight: 500;
-  letter-spacing: 0.2em;
-  color: var(--pc-accent, #9a3b2e);
-}
-
-.era-comparison-box {
-  padding: 0.85rem 1rem;
-  border-left: 2px solid color-mix(in srgb, var(--pc-accent, #9a3b2e) 68%, transparent);
-  background: color-mix(in srgb, var(--pc-text-primary, #1f1c18) 4%, transparent);
-}
-
-.era-comparison-text {
-  margin: 0;
-  font-family: var(--pc-font-serif, 'Noto Serif SC', 'Songti SC', serif);
-  font-size: 0.86rem;
-  line-height: 1.85;
-  color: var(--pc-text-primary, #1f1c18);
-}
-
-.era-timeline-list {
-  list-style: none;
-  margin: 0;
-  padding: 0 0 0 0.6rem;
-  border-left: 1px solid color-mix(in srgb, var(--pc-text-primary, #1f1c18) 18%, transparent);
-  display: flex;
-  flex-direction: column;
-  gap: 1.05rem;
-}
-
-.era-timeline-item {
-  position: relative;
-  padding-left: 0.9rem;
-}
-
-.era-timeline-item::before {
-  content: '';
-  position: absolute;
-  left: -0.9rem;
-  top: 0.42rem;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--pc-accent, #9a3b2e);
-  transform: translateX(-50%);
-}
-
-.era-ev-year {
-  display: inline-block;
-  margin-bottom: 0.18rem;
-  font-family: var(--pc-font-latin, 'Cormorant Garamond', Georgia, serif);
-  font-size: 0.8rem;
-  letter-spacing: 0.08em;
-  color: var(--pc-text-muted, #6f685d);
-}
-
-.era-ev-content {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-}
-
-.era-ev-title {
-  font-family: var(--pc-font-serif, 'Noto Serif SC', 'Songti SC', serif);
-  font-size: 0.88rem;
-  font-weight: 500;
-  color: var(--pc-text-primary, #1f1c18);
-}
-
-.era-ev-detail {
-  margin: 0;
-  font-size: 0.8rem;
-  line-height: 1.72;
-  color: var(--pc-text-secondary, #4a453c);
-}
-
-/* Poetic Finale Curtain */
-.finale-curtain {
-  position: fixed;
-  inset: 0;
-  z-index: 48;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 2rem;
-  text-align: center;
-  color: var(--pc-text-primary, #1f1c18);
-  background: radial-gradient(
-    ellipse at center,
-    color-mix(in srgb, var(--pc-bg-mid, #eae4d8) 92%, transparent) 0%,
-    color-mix(in srgb, var(--pc-bg-bottom, #d7d0c2) 90%, transparent) 100%
-  );
-}
-
-.finale-inner {
-  max-width: 32rem;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
-.finale-seal {
-  width: 2rem;
-  height: 2rem;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  margin-bottom: 1.4rem;
-  font-family: var(--pc-font-serif, 'Noto Serif SC', 'Songti SC', serif);
-  font-size: 0.92rem;
-  color: var(--pc-accent, #9a3b2e);
-  border: 1px solid color-mix(in srgb, var(--pc-accent, #9a3b2e) 72%, transparent);
-}
-
-.finale-en {
-  margin: 0 0 0.65rem;
-  font-family: var(--pc-font-latin, 'Cormorant Garamond', Georgia, serif);
-  font-size: 0.85rem;
-  letter-spacing: 0.34em;
-  text-transform: uppercase;
-  color: var(--pc-text-secondary, #4a453c);
-}
-
-.finale-title {
-  margin: 0;
-  font-family: var(--pc-font-serif, 'Noto Serif SC', 'Songti SC', serif);
-  font-size: clamp(1.85rem, 4.2vw, 2.85rem);
-  font-weight: 300;
-  letter-spacing: 0.22em;
-}
-
-.finale-rule {
-  width: 2.6rem;
-  height: 1px;
-  margin: 1.65rem 0 1.4rem;
-  background: color-mix(in srgb, var(--pc-text-primary, #1f1c18) 28%, transparent);
-}
-
-.finale-tagline {
-  margin: 0 0 2.35rem;
-  font-family: var(--pc-font-serif, 'Noto Serif SC', 'Songti SC', serif);
-  font-size: 1.05rem;
-  letter-spacing: 0.2em;
-  color: var(--pc-text-secondary, #4a453c);
-}
-
-.finale-actions {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.9rem;
-}
-
-.finale-btn-primary {
-  appearance: none;
-  background: transparent;
-  color: var(--pc-text-primary, #1f1c18);
-  border: 1px solid color-mix(in srgb, var(--pc-text-primary, #1f1c18) 46%, transparent);
-  padding: 0.78rem 2.2rem;
-  font-family: var(--pc-font-serif, 'Noto Serif SC', 'Songti SC', serif);
-  font-size: 0.92rem;
-  letter-spacing: 0.2em;
-  cursor: pointer;
-  transition: background-color 0.3s ease, color 0.3s ease, border-color 0.3s ease;
-}
-
-.finale-btn-primary:hover {
-  background: var(--pc-text-primary, #1f1c18);
-  border-color: var(--pc-text-primary, #1f1c18);
-  color: var(--pc-bg-mid, #eae4d8);
-}
-
-.finale-btn-secondary {
-  appearance: none;
-  background: transparent;
-  border: none;
-  border-bottom: 1px solid transparent;
-  padding: 0.3rem 0.5rem;
-  font-family: var(--pc-font-serif, 'Noto Serif SC', 'Songti SC', serif);
-  font-size: 0.8rem;
-  letter-spacing: 0.18em;
-  color: var(--pc-text-muted, #6f685d);
-  cursor: pointer;
-}
-
-.finale-btn-secondary:hover {
-  color: var(--pc-text-primary, #1f1c18);
-  border-bottom-color: color-mix(in srgb, var(--pc-text-primary, #1f1c18) 32%, transparent);
 }
 
 :global(.reduced-motion) .bottom-chrome,

@@ -155,6 +155,10 @@ export class AudioManager {
     this.recitation.stop();
   }
 
+  canResumePoem(poemId: string): boolean {
+    return this.recitation.canResumePoem(poemId);
+  }
+
   jumpToLine(index: number): void {
     this.recitation.jumpToLine(index);
   }

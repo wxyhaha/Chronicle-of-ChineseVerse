@@ -1,4 +1,19 @@
 <script setup lang="ts">
+const props = withDefaults(
+  defineProps<{
+    eraCount?: number;
+    nodeCount?: number;
+    poemCount?: number;
+    targetHint?: string;
+  }>(),
+  {
+    eraCount: 9,
+    nodeCount: 32,
+    poemCount: 52,
+    targetHint: '',
+  },
+);
+
 const emit = defineEmits<{
   (e: 'enter', payload: { muted: boolean }): void;
 }>();
@@ -25,6 +40,10 @@ function handleEnter(muted: boolean) {
 
       <p class="intro-tagline">以诗为舟，穿越千年山河</p>
 
+      <p v-if="props.targetHint" class="intro-target-hint">
+        将启程于：{{ props.targetHint }}
+      </p>
+
       <p class="intro-note">
         本作品含古风合成配乐、自然环境音与诗词朗诵，建议佩戴耳机观览。
       </p>
@@ -49,7 +68,7 @@ function handleEnter(muted: boolean) {
     </div>
 
     <div class="intro-footnote">
-      先秦至近现代 · 九段山河 · 二十阙长歌
+      先秦至近现代 · {{ props.eraCount }} 个时期 · {{ props.nodeCount }} 节点 · {{ props.poemCount }} 篇
     </div>
   </section>
 </template>
@@ -144,6 +163,16 @@ function handleEnter(muted: boolean) {
   padding-left: 0.22em;
   color: var(--pc-text-primary, #1f1c18);
   opacity: 0.9;
+}
+
+.intro-target-hint {
+  margin: 1rem 0 0;
+  padding: 0.22rem 0.72rem;
+  font-family: var(--pc-font-serif, 'Noto Serif SC', 'Songti SC', serif);
+  font-size: 0.78rem;
+  letter-spacing: 0.12em;
+  color: var(--pc-accent, #9a3b2e);
+  border: 1px solid color-mix(in srgb, var(--pc-accent, #9a3b2e) 35%, transparent);
 }
 
 .intro-note {

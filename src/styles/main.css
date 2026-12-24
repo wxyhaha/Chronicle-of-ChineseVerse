@@ -15,6 +15,7 @@
   --pc-text-primary: #211d18;
   --pc-text-secondary: #4e473e;
   --pc-text-muted: #766d61;
+  --pc-text-halo: 0 1px 12px rgba(244, 240, 232, 0.82), 0 0 2px rgba(244, 240, 232, 0.68);
 
   /* Derived surface & rule tokens */
   --pc-surface: rgba(248, 244, 236, 0.52);
@@ -76,6 +77,7 @@
   --pc-hairline: color-mix(in srgb, var(--pc-text-primary) 16%, transparent);
   --pc-hairline-strong: color-mix(in srgb, var(--pc-text-primary) 30%, transparent);
   --pc-accent-soft: color-mix(in srgb, var(--pc-accent) 20%, transparent);
+  --pc-text-halo: 0 1px 14px rgba(8, 10, 14, 0.88), 0 0 2px rgba(8, 10, 14, 0.74);
 }
 
 /* ==========================================================================

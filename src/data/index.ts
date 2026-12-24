@@ -41,8 +41,8 @@ const DARK_SCENE_BASE_PALETTE: Partial<EraPalette> = {
   mistColor: 'rgba(196, 192, 184, 0.16)',
   accent: '#B9785A',
   textPrimary: '#EDEAE2',
-  textSecondary: '#C8C3B8',
-  textMuted: '#989288',
+  textSecondary: '#D2CCC0',
+  textMuted: '#B5AEA2',
   isDark: true,
 }
 
@@ -51,8 +51,8 @@ const DARK_SCENE_TEXT_TOKENS: Pick<
   'textPrimary' | 'textSecondary' | 'textMuted' | 'isDark'
 > = {
   textPrimary: '#EDEAE2',
-  textSecondary: '#C8C3B8',
-  textMuted: '#989288',
+  textSecondary: '#D2CCC0',
+  textMuted: '#B5AEA2',
   isDark: true,
 }
 
