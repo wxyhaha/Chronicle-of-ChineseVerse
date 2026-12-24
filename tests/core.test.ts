@@ -106,15 +106,15 @@ test('assetPreloader URL collectors: deduplicate and include images, narratives,
       backgroundImageUrl: '/images/scenes/pre-qin.webp',
       narrativeAudioUrl: '/audio/narratives/a.mp3',
       poems: [
-        { audioUrl: '/audio/recitations/p1.mp3' },
-        { audioUrl: '/audio/recitations/p2.mp3' },
-        { audioUrl: undefined },
+        { audioUrl: '/audio/recitations/p1.mp3', backgroundImageUrl: '/images/poems/p1.webp' },
+        { audioUrl: '/audio/recitations/p2.mp3', backgroundImageUrl: '/images/poems/p1.webp' },
+        { audioUrl: undefined, backgroundImageUrl: undefined },
       ],
     },
     {
       backgroundImageUrl: '/images/scenes/pre-qin.webp',
       narrativeAudioUrl: '/audio/narratives/b.mp3',
-      poems: [{ audioUrl: '/audio/recitations/p2.mp3' }],
+      poems: [{ audioUrl: '/audio/recitations/p2.mp3', backgroundImageUrl: '/images/poems/p2.webp' }],
     },
   ];
   assert.deepEqual(collectSceneImageUrls(sampleNodes), ['/images/scenes/pre-qin.webp']);
@@ -122,13 +122,16 @@ test('assetPreloader URL collectors: deduplicate and include images, narratives,
     '/images/scenes/pre-qin.webp',
     '/audio/narratives/a.mp3',
     '/audio/recitations/p1.mp3',
+    '/images/poems/p1.webp',
     '/audio/recitations/p2.mp3',
   ]);
   assert.deepEqual(collectAllAssetUrls(sampleNodes), [
     '/images/scenes/pre-qin.webp',
     '/audio/narratives/a.mp3',
     '/audio/recitations/p1.mp3',
+    '/images/poems/p1.webp',
     '/audio/recitations/p2.mp3',
     '/audio/narratives/b.mp3',
+    '/images/poems/p2.webp',
   ]);
 });

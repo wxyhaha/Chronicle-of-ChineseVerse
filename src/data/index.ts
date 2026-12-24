@@ -26,6 +26,22 @@ export const NODE_SCENE_IMAGE_OVERRIDES: Record<string, string> = {
   'qing-late-awakening': '/images/scenes/node-late-qing.webp',
 }
 
+export const POEM_SCENE_IMAGE_OVERRIDES: Record<string, string> = {
+  'shijing-jianjia': '/images/poems/shijing-jianjia.webp',
+  'shijing-caiwei': '/images/poems/shijing-caiwei.webp',
+  'quyuan-guoshang': '/images/poems/quyuan-guoshang.webp',
+  'quyuan-lisao': '/images/poems/quyuan-lisao.webp',
+  'liubang-dafengge': '/images/poems/liubang-dafengge.webp',
+  'hanwudi-qiufengci': '/images/poems/hanwudi-qiufengci.webp',
+  'taoyuanming-yinjiu-5': '/images/poems/taoyuanming-yinjiu-5.webp',
+  'li-bai-qiangjinjiu': '/images/poems/li-bai-qiangjinjiu.webp',
+  'su-shi-chibi-huaigu': '/images/poems/su-shi-chibi-huaigu.webp',
+  'ma-zhiyuan-tianjingsha': '/images/poems/ma-zhiyuan-tianjingsha.webp',
+  'yangshen-linjiangxian': '/images/poems/yangshen-linjiangxian.webp',
+  'nalan-changxiangsi': '/images/poems/nalan-changxiangsi.webp',
+  'xuzhimo-zaibiekangqiao-excerpt': '/images/poems/xuzhimo-zaibiekangqiao-excerpt.webp',
+}
+
 const DARK_SCENE_NODE_IDS = new Set([
   'sui-tang-anshi',
   'qing-prosperity-change',
@@ -75,14 +91,19 @@ export function getSceneImageUrl(
 }
 
 function attachRecitationAudio(poem: PoemEntry): PoemEntry {
+  const rawBgUrl = poem.backgroundImageUrl ?? POEM_SCENE_IMAGE_OVERRIDES[poem.id]
+  const bgFields = rawBgUrl ? { backgroundImageUrl: withBaseUrl(rawBgUrl) } : {}
   const entry = RECITATION_MANIFEST[poem.id]
-  if (!entry) return poem
+  if (!entry) {
+    return rawBgUrl ? { ...poem, ...bgFields } : poem
+  }
   const introDurationSec =
     poem.introDurationSec ??
     (entry as { introDurationSec?: number }).introDurationSec
   const audioUrl = poem.audioUrl ?? entry.audioUrl
   return {
     ...poem,
+    ...bgFields,
     audioUrl: audioUrl ? withBaseUrl(audioUrl) : audioUrl,
     ...(introDurationSec !== undefined ? { introDurationSec } : {}),
     lines: poem.lines.map((line, idx) => {

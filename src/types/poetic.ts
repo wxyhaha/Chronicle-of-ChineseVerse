@@ -132,6 +132,7 @@ export interface PoemEntry {
   historicalLink: string
   appreciation: string
   audioUrl?: string
+  backgroundImageUrl?: string
   introDurationSec?: number
   copyrightNote: string
   copyrightStatus: 'public-domain' | 'excerpt-fair-use' | 'pending-check'

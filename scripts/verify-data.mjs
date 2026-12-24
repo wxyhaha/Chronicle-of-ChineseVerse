@@ -115,10 +115,13 @@ for (const id of Object.keys(RECITATION_MANIFEST)) {
   }
 }
 
-// Check node scene image overrides referenced in src/data/index.ts
+// Check node & poem scene image overrides referenced in src/data/index.ts
 const indexSrc = fs.readFileSync(path.join(rootDir, 'src/data/index.ts'), 'utf8');
 for (const match of indexSrc.matchAll(/['"](\/images\/scenes\/[^'"]+)['"]/g)) {
   checkPublicFile(match[1], `scene-ref:${match[1]}`);
+}
+for (const match of indexSrc.matchAll(/['"](\/images\/poems\/[^'"]+\.webp)['"]/g)) {
+  checkPublicFile(match[1], `poem-scene-ref:${match[1]}`);
 }
 
 console.log(

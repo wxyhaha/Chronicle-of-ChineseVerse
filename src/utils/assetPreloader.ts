@@ -28,7 +28,7 @@ export function collectNodeAssetUrls(
   return dedupeUrls([
     node.backgroundImageUrl,
     node.narrativeAudioUrl,
-    ...node.poems.map((poem) => poem.audioUrl),
+    ...node.poems.flatMap((poem) => [poem.audioUrl, poem.backgroundImageUrl]),
   ]);
 }
 
@@ -41,6 +41,7 @@ export function collectAllAssetUrls(
     urls.push(node.narrativeAudioUrl);
     for (const poem of node.poems) {
       urls.push(poem.audioUrl);
+      urls.push(poem.backgroundImageUrl);
     }
   }
   return dedupeUrls(urls);

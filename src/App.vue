@@ -230,6 +230,11 @@ const activeEra = computed(() => getEraById(activeNode.value.eraId));
 const activePoem = computed(
   () => activeNode.value.poems[activePoemIndex.value] ?? activeNode.value.poems[0],
 );
+const activeBackgroundImageUrl = computed(() =>
+  phase.value === 'poem' || phase.value === 'insight'
+    ? activePoem.value.backgroundImageUrl ?? activeNode.value.backgroundImageUrl
+    : activeNode.value.backgroundImageUrl,
+);
 
 const activePalette = computed<EraPalette>(() => {
   const base = activeEra.value.palette;
@@ -330,10 +335,12 @@ function preloadImageUrl(url?: string) {
 function preloadNextNodeImage() {
   preloadImageUrl(ALL_NODES[activeNodeIndex.value + 1]?.backgroundImageUrl);
   preloadImageUrl(ALL_NODES[activeNodeIndex.value - 1]?.backgroundImageUrl);
+  preloadImageUrl(activePoem.value?.backgroundImageUrl);
   // Preload current & next node narration + poem MP3 metadata cleanly
   audioManager.preloadPoemAudio(activeNode.value.narrativeAudioUrl);
   audioManager.preloadPoemAudio(activeNode.value.poems[activePoemIndex.value]?.audioUrl);
   const nextPoem = activeNode.value.poems[activePoemIndex.value + 1] ?? ALL_NODES[activeNodeIndex.value + 1]?.poems[0];
+  preloadImageUrl(nextPoem?.backgroundImageUrl);
   audioManager.preloadPoemAudio(nextPoem?.audioUrl);
   audioManager.preloadPoemAudio(ALL_NODES[activeNodeIndex.value + 1]?.narrativeAudioUrl);
 }
@@ -719,12 +726,26 @@ function handleSelectPoem(pIdx: number) {
   activePoemIndex.value = pIdx;
   preloadNextNodeImage();
 
-  if (phase.value === 'insight') {
-    audioManager.stopRecitation();
+  const targetPoem = activeNode.value.poems[pIdx];
+  const proceed = () => {
+    if (token !== flowToken) return;
+    if (phase.value === 'insight') {
+      audioManager.stopRecitation();
+      return;
+    }
+    isPlaying.value = true;
+    void startPoemPhase(token, 0);
+  };
+
+  const poemBgUrl = targetPoem?.backgroundImageUrl;
+  if (poemBgUrl && assetPreloader.isSupported() && !assetPreloader.areUrlsCached([poemBgUrl])) {
+    void waitWithLoadingOverlay([poemBgUrl], targetPoem.title, '正在展开本诗画卷').then(() => {
+      proceed();
+    });
     return;
   }
-  isPlaying.value = true;
-  void startPoemPhase(token, 0);
+
+  proceed();
 }
 
 function handleSelectPhase(target: 'history' | 'poem' | 'insight') {
@@ -1012,7 +1033,7 @@ onBeforeUnmount(() => {
       :scene-motion="phase === 'intro' || phase === 'history' ? 'dynamic' : 'still'"
       :reduced-motion="settings.reducedMotion"
       :paused="false"
-      :background-image-url="activeNode.backgroundImageUrl"
+      :background-image-url="activeBackgroundImageUrl"
     />
 
     <!-- Opening curtain -->
