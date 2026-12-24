@@ -20,6 +20,13 @@ import { ALL_NODES, ERAS, getEraById, getEraStartNodeIndex } from './data';
 import { AudioManager } from './audio/audioManager';
 import { getTransitionConfig } from './visuals/transitions';
 import { formatHashRoute, parseHashRoute } from './utils/hashRoute';
+import {
+  assetPreloader,
+  collectAllAssetUrls,
+  collectNodeAssetUrls,
+  collectSceneImageUrls,
+  registerAssetServiceWorker,
+} from './utils/assetPreloader';
 import InkCanvas from './components/InkCanvas.vue';
 import ChapterTransition from './components/ChapterTransition.vue';
 import IntroOverlay from './components/IntroOverlay.vue';
@@ -29,6 +36,7 @@ import ControlBar from './components/ControlBar.vue';
 import IndexDrawer from './components/IndexDrawer.vue';
 import EraOverviewDrawer from './components/EraOverviewDrawer.vue';
 import FinaleCurtain from './components/FinaleCurtain.vue';
+import LoadingOverlay from './components/LoadingOverlay.vue';
 
 const STORAGE_KEY = 'poetic-china:settings:v1';
 
@@ -140,6 +148,65 @@ const narrativeSync = ref<{ paragraphIndex: number; paragraphProgress: number } 
 const narrativeSessionKey = ref(0);
 
 const controlsIdle = ref(false);
+
+const loadingOverlay = reactive({
+  visible: false,
+  title: '展卷备墨',
+  subtitle: '正在载入山河画卷与首章吟诵',
+  loaded: 0,
+  total: 0,
+});
+let loadingSessionToken = 0;
+let activeLoadingSkipResolve: (() => void) | null = null;
+
+function handleSkipLoading() {
+  loadingSessionToken += 1;
+  loadingOverlay.visible = false;
+  if (activeLoadingSkipResolve) {
+    const resolve = activeLoadingSkipResolve;
+    activeLoadingSkipResolve = null;
+    resolve();
+  }
+}
+
+async function waitWithLoadingOverlay(
+  urls: string[],
+  title: string,
+  subtitle: string,
+): Promise<boolean> {
+  if (!assetPreloader.isSupported() || assetPreloader.areUrlsCached(urls)) {
+    return true;
+  }
+
+  const session = ++loadingSessionToken;
+  loadingOverlay.title = title;
+  loadingOverlay.subtitle = subtitle;
+  loadingOverlay.loaded = 0;
+  loadingOverlay.total = urls.length;
+  loadingOverlay.visible = true;
+
+  let skipped = false;
+  const skipPromise = new Promise<void>((resolve) => {
+    activeLoadingSkipResolve = () => {
+      skipped = true;
+      resolve();
+    };
+  });
+
+  const loadPromise = assetPreloader.ensureAssetsLoaded(urls, (progress) => {
+    if (session !== loadingSessionToken) return;
+    loadingOverlay.loaded = progress.loaded;
+    loadingOverlay.total = progress.total;
+  });
+
+  await Promise.race([loadPromise, skipPromise]);
+
+  if (session === loadingSessionToken) {
+    activeLoadingSkipResolve = null;
+    loadingOverlay.visible = false;
+  }
+  return !skipped;
+}
 
 const inkCanvasRef = ref<InstanceType<typeof InkCanvas> | null>(null);
 const controlBarRef = ref<InstanceType<typeof ControlBar> | null>(null);
@@ -515,28 +582,42 @@ function goToNode(targetIndex: number, opts: { autoStart?: boolean; poemIndex?: 
   preloadNextNodeImage();
   bumpIdleTimer();
 
-  if (opts.poemIndex !== undefined) {
-    chapterVeilVisible.value = false;
-    isPlaying.value = true;
-    void startPoemPhase(token, 0);
-  } else if (hasEntered.value && eraChanged && (transitionCfg.showChapterVeil || transitionType === 'chapter-card')) {
-    phase.value = 'transition';
-    chapterVeilEra.value = nextEra;
-    chapterVeilVisible.value = true;
+  const proceedAfterAssetsReady = () => {
+    if (token !== flowToken) return;
+    if (opts.poemIndex !== undefined) {
+      chapterVeilVisible.value = false;
+      isPlaying.value = true;
+      void startPoemPhase(token, 0);
+    } else if (hasEntered.value && eraChanged && (transitionCfg.showChapterVeil || transitionType === 'chapter-card')) {
+      phase.value = 'transition';
+      chapterVeilEra.value = nextEra;
+      chapterVeilVisible.value = true;
 
-    const veilDuration = settings.reducedMotion
-      ? Math.max(380, transitionCfg.reducedDurationMs)
-      : Math.max(2200, transitionCfg.durationMs);
+      const veilDuration = settings.reducedMotion
+        ? Math.max(380, transitionCfg.reducedDurationMs)
+        : Math.max(2200, transitionCfg.durationMs);
 
-    veilTimer = window.setTimeout(() => {
-      if (token !== flowToken) return;
+      veilTimer = window.setTimeout(() => {
+        if (token !== flowToken) return;
+        chapterVeilVisible.value = false;
+        void startHistoryPhase(token);
+      }, veilDuration);
+    } else {
       chapterVeilVisible.value = false;
       void startHistoryPhase(token);
-    }, veilDuration);
-  } else {
+    }
+  };
+
+  const targetUrls = collectNodeAssetUrls(nextNode);
+  if (hasEntered.value && assetPreloader.isSupported() && !assetPreloader.areUrlsCached(targetUrls)) {
     chapterVeilVisible.value = false;
-    void startHistoryPhase(token);
+    void waitWithLoadingOverlay(targetUrls, nextNode.title, '正在备齐本章画卷与吟诵').then(() => {
+      proceedAfterAssetsReady();
+    });
+    return;
   }
+
+  proceedAfterAssetsReady();
 }
 
 async function handleEnter(payload: { muted: boolean }) {
@@ -885,15 +966,26 @@ watch(
   },
 );
 
-onMounted(() => {
+onMounted(async () => {
   window.addEventListener('keydown', handleKeydown);
   window.addEventListener('hashchange', handleHashChange);
   window.addEventListener('pointermove', bumpIdleTimer, { passive: true });
   window.addEventListener('touchstart', bumpIdleTimer, { passive: true });
+
+  registerAssetServiceWorker();
+  await assetPreloader.init();
+  const initialUrls = [
+    ...collectSceneImageUrls(ALL_NODES),
+    ...collectNodeAssetUrls(activeNode.value),
+  ];
+  await waitWithLoadingOverlay(initialUrls, '展卷备墨', '正在载入山河画卷与首章吟诵');
+  assetPreloader.startBackgroundCaching(collectAllAssetUrls(ALL_NODES));
 });
 
 onBeforeUnmount(() => {
   flowToken++;
+  loadingSessionToken++;
+  activeLoadingSkipResolve = null;
   clearPhaseTimer();
   clearVeilTimer();
   clearIdleTimer();
@@ -1036,6 +1128,17 @@ onBeforeUnmount(() => {
       :visible="chapterVeilVisible"
       :era="chapterVeilEra"
       :reduced-motion="settings.reducedMotion"
+    />
+
+    <!-- Fullscreen asset preloading overlay -->
+    <LoadingOverlay
+      :visible="loadingOverlay.visible"
+      :title="loadingOverlay.title"
+      :subtitle="loadingOverlay.subtitle"
+      :loaded="loadingOverlay.loaded"
+      :total="loadingOverlay.total"
+      :reduced-motion="settings.reducedMotion"
+      @skip="handleSkipLoading"
     />
   </div>
 </template>

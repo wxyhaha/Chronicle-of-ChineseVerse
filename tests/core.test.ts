@@ -3,6 +3,11 @@ import test from 'node:test';
 import { splitLineByAnnotations } from '../src/utils/annotations.ts';
 import { formatHashRoute, parseHashRoute } from '../src/utils/hashRoute.ts';
 import { computeWeightedRevealedChars } from '../src/utils/narrativeSync.ts';
+import {
+  collectAllAssetUrls,
+  collectNodeAssetUrls,
+  collectSceneImageUrls,
+} from '../src/utils/assetPreloader.ts';
 
 test('splitLineByAnnotations: returns single plain segment when annotations missing or empty', () => {
   assert.deepEqual(splitLineByAnnotations('床前明月光', undefined), [{ text: '床前明月光' }]);
@@ -93,4 +98,37 @@ test('computeWeightedRevealedChars: handles fallback without paragraph timings a
   assert.equal(computeWeightedRevealedChars(paragraphs, -1, 0.5), 2);
   assert.equal(computeWeightedRevealedChars(paragraphs, -1, 1), 4);
   assert.equal(computeWeightedRevealedChars(paragraphs, 5, 1), 4);
+});
+
+test('assetPreloader URL collectors: deduplicate and include images, narratives, and poems', () => {
+  const sampleNodes = [
+    {
+      backgroundImageUrl: '/images/scenes/pre-qin.webp',
+      narrativeAudioUrl: '/audio/narratives/a.mp3',
+      poems: [
+        { audioUrl: '/audio/recitations/p1.mp3' },
+        { audioUrl: '/audio/recitations/p2.mp3' },
+        { audioUrl: undefined },
+      ],
+    },
+    {
+      backgroundImageUrl: '/images/scenes/pre-qin.webp',
+      narrativeAudioUrl: '/audio/narratives/b.mp3',
+      poems: [{ audioUrl: '/audio/recitations/p2.mp3' }],
+    },
+  ];
+  assert.deepEqual(collectSceneImageUrls(sampleNodes), ['/images/scenes/pre-qin.webp']);
+  assert.deepEqual(collectNodeAssetUrls(sampleNodes[0]), [
+    '/images/scenes/pre-qin.webp',
+    '/audio/narratives/a.mp3',
+    '/audio/recitations/p1.mp3',
+    '/audio/recitations/p2.mp3',
+  ]);
+  assert.deepEqual(collectAllAssetUrls(sampleNodes), [
+    '/images/scenes/pre-qin.webp',
+    '/audio/narratives/a.mp3',
+    '/audio/recitations/p1.mp3',
+    '/audio/recitations/p2.mp3',
+    '/audio/narratives/b.mp3',
+  ]);
 });
