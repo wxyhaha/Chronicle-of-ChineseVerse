@@ -243,7 +243,7 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.32rem;
+  gap: 0.16rem;
   min-width: 0;
   pointer-events: none;
 }

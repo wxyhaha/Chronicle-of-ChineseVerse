@@ -318,7 +318,7 @@ defineExpose({ closeMixer });
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
   gap: 0.75rem;
-  padding: 0.55rem clamp(1rem, 3.8vw, 3.5rem) clamp(0.65rem, 1.8vh, 1rem);
+  padding: 0.2rem clamp(1rem, 3.8vw, 3.5rem) 0.45rem;
   color: var(--pc-text-secondary, #4a453c);
 }
 
@@ -367,8 +367,8 @@ defineExpose({ closeMixer });
   appearance: none;
   background: transparent;
   border: 1px solid transparent;
-  width: 2rem;
-  height: 2rem;
+  width: 1.75rem;
+  height: 1.75rem;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -391,8 +391,8 @@ defineExpose({ closeMixer });
 }
 
 .ctrl-play {
-  width: 2.25rem;
-  height: 2.25rem;
+  width: 2rem;
+  height: 2rem;
   border-radius: 50%;
   border-color: color-mix(in srgb, var(--pc-text-primary, #1f1c18) 28%, transparent);
   color: var(--pc-text-primary, #1f1c18);

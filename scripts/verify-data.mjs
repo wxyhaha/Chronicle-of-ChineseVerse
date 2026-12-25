@@ -93,6 +93,8 @@ for (const node of nodes) {
     }
     poemIds.add(poem.id);
 
+    checkPublicFile(`/images/poems/${poem.id}.webp`, `poem-scene:${poem.id}`);
+
     const rec = RECITATION_MANIFEST[poem.id];
     if (!rec) {
       warnings.push(`poem:${poem.id} has no recitation audio entry`);

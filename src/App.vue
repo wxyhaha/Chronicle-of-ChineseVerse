@@ -1031,6 +1031,7 @@ onBeforeUnmount(() => {
       :motif="activeMotif"
       :season="activeSeason"
       :scene-motion="phase === 'intro' || phase === 'history' ? 'dynamic' : 'still'"
+      :scrim-strength="phase === 'poem' || phase === 'insight' ? 'light' : 'medium'"
       :reduced-motion="settings.reducedMotion"
       :paused="false"
       :background-image-url="activeBackgroundImageUrl"
@@ -1180,28 +1181,11 @@ onBeforeUnmount(() => {
   z-index: 20;
   display: flex;
   flex-direction: column;
-  gap: 0.2rem;
-  padding-top: 1.4rem;
+  gap: 0;
+  padding-top: 0;
+  text-shadow: var(--pc-text-halo, none);
   opacity: 1;
   transition: opacity 0.85s ease;
-}
-
-.bottom-chrome::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background: linear-gradient(
-    to top,
-    color-mix(in srgb, var(--pc-bg-bottom, #e2d8c6) 92%, transparent) 0%,
-    color-mix(in srgb, var(--pc-bg-bottom, #e2d8c6) 66%, transparent) 58%,
-    transparent 100%
-  );
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 1.4rem, #000 100%);
-  mask-image: linear-gradient(to bottom, transparent 0%, #000 1.4rem, #000 100%);
 }
 
 .bottom-chrome.is-idle {

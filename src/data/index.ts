@@ -55,10 +55,29 @@ export const POEM_SCENE_IMAGE_OVERRIDES: Record<string, string> = {
   'du-mu-bo-qinhuai': '/images/poems/du-mu-bo-qinhuai.webp',
   'li-shangyin-jinse': '/images/poems/li-shangyin-jinse.webp',
   'li-yu-yumeiren': '/images/poems/li-yu-yumeiren.webp',
+  'fan-zhongyan-yujiaao': '/images/poems/fan-zhongyan-yujiaao.webp',
+  'liu-yong-yulinling': '/images/poems/liu-yong-yulinling.webp',
+  'su-shi-shuidiaogetou': '/images/poems/su-shi-shuidiaogetou.webp',
   'su-shi-chibi-huaigu': '/images/poems/su-shi-chibi-huaigu.webp',
+  'li-qingzhao-shengshengman': '/images/poems/li-qingzhao-shengshengman.webp',
+  'yue-fei-manjianghong': '/images/poems/yue-fei-manjianghong.webp',
+  'xin-qiji-pozhenzi': '/images/poems/xin-qiji-pozhenzi.webp',
+  'lu-you-shier': '/images/poems/lu-you-shier.webp',
+  'wen-tianxiang-guolingdingyang': '/images/poems/wen-tianxiang-guolingdingyang.webp',
+  'yuan-haowen-yanqiuci': '/images/poems/yuan-haowen-yanqiuci.webp',
+  'zhang-yanghao-tongguan': '/images/poems/zhang-yanghao-tongguan.webp',
   'ma-zhiyuan-tianjingsha': '/images/poems/ma-zhiyuan-tianjingsha.webp',
+  'yuqian-shihuiyin': '/images/poems/yuqian-shihuiyin.webp',
+  'tang-yin-taohuaan': '/images/poems/tang-yin-taohuaan.webp',
   'yangshen-linjiangxian': '/images/poems/yangshen-linjiangxian.webp',
+  'xia-wanchun-bieyunjian': '/images/poems/xia-wanchun-bieyunjian.webp',
   'nalan-changxiangsi': '/images/poems/nalan-changxiangsi.webp',
+  'zheng-xie-zhushi': '/images/poems/zheng-xie-zhushi.webp',
+  'gongzizhen-jihaizashi-5': '/images/poems/gongzizhen-jihaizashi-5.webp',
+  'lin-zexu-fushu': '/images/poems/lin-zexu-fushu.webp',
+  'luxun-zitixiaoxiang': '/images/poems/luxun-zitixiaoxiang.webp',
+  'qiu-jin-manjianghong': '/images/poems/qiu-jin-manjianghong.webp',
+  'wen-yiduo-sishui': '/images/poems/wen-yiduo-sishui.webp',
   'xuzhimo-zaibiekangqiao-excerpt': '/images/poems/xuzhimo-zaibiekangqiao-excerpt.webp',
 }
 
@@ -111,7 +130,10 @@ export function getSceneImageUrl(
 }
 
 function attachRecitationAudio(poem: PoemEntry): PoemEntry {
-  const rawBgUrl = poem.backgroundImageUrl ?? POEM_SCENE_IMAGE_OVERRIDES[poem.id]
+  const rawBgUrl =
+    poem.backgroundImageUrl ??
+    POEM_SCENE_IMAGE_OVERRIDES[poem.id] ??
+    `/images/poems/${poem.id}.webp`
   const bgFields = rawBgUrl ? { backgroundImageUrl: withBaseUrl(rawBgUrl) } : {}
   const entry = RECITATION_MANIFEST[poem.id]
   if (!entry) {

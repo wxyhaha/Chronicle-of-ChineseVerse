@@ -18,10 +18,12 @@ const props = withDefaults(
     paused: boolean
     backgroundImageUrl?: string
     sceneMotion?: 'dynamic' | 'still'
+    scrimStrength?: 'light' | 'medium'
   }>(),
   {
     backgroundImageUrl: undefined,
     sceneMotion: 'dynamic',
+    scrimStrength: 'medium',
   }
 )
 
@@ -159,26 +161,38 @@ function triggerTransition(type: TransitionType = 'ink-bloom') {
 
 const scrimStyle = computed(() => {
   if (props.palette.isDark) {
-    return hasActivePainting.value
+    if (hasActivePainting.value) {
+      return props.scrimStrength === 'light'
+        ? {
+            background:
+              'radial-gradient(ellipse 54% 50% at 50% 48%, rgba(10, 12, 16, 0.28) 0%, rgba(10, 12, 16, 0.10) 54%, rgba(10, 12, 16, 0) 84%)',
+          }
+        : {
+            background:
+              'radial-gradient(ellipse 64% 58% at 50% 48%, rgba(10, 12, 16, 0.54) 0%, rgba(10, 12, 16, 0.28) 58%, rgba(10, 12, 16, 0.08) 100%)',
+          }
+    }
+    return {
+      background:
+        'radial-gradient(ellipse 72% 68% at 50% 48%, rgba(10, 12, 16, 0.24) 0%, rgba(10, 12, 16, 0.38) 58%, rgba(8, 10, 14, 0.56) 100%)',
+    }
+  }
+
+  if (hasActivePainting.value) {
+    return props.scrimStrength === 'light'
       ? {
           background:
-            'linear-gradient(to top, rgba(8, 10, 14, 0.76) 0%, rgba(8, 10, 14, 0.34) 14%, rgba(8, 10, 14, 0) 24%), radial-gradient(ellipse 72% 68% at 50% 48%, rgba(10, 12, 16, 0.72) 0%, rgba(10, 12, 16, 0.50) 54%, rgba(8, 10, 14, 0.66) 100%)',
+            'radial-gradient(ellipse 54% 50% at 50% 48%, rgba(244, 240, 232, 0.24) 0%, rgba(244, 240, 232, 0.08) 54%, rgba(244, 240, 232, 0) 84%)',
         }
       : {
           background:
-            'linear-gradient(to top, rgba(8, 10, 14, 0.42) 0%, rgba(8, 10, 14, 0) 18%), radial-gradient(ellipse 72% 68% at 50% 48%, rgba(10, 12, 16, 0.24) 0%, rgba(10, 12, 16, 0.42) 58%, rgba(8, 10, 14, 0.68) 100%)',
+            'radial-gradient(ellipse 64% 58% at 50% 48%, rgba(244, 240, 232, 0.52) 0%, rgba(244, 240, 232, 0.26) 58%, rgba(244, 240, 232, 0.04) 100%)',
         }
   }
-
-  return hasActivePainting.value
-    ? {
-        background:
-          'linear-gradient(to top, rgba(242, 238, 229, 0.82) 0%, rgba(242, 238, 229, 0.38) 14%, rgba(242, 238, 229, 0) 24%), radial-gradient(ellipse 72% 68% at 50% 48%, rgba(244, 240, 232, 0.70) 0%, rgba(244, 240, 232, 0.44) 52%, rgba(244, 240, 232, 0.14) 84%, rgba(42, 38, 32, 0.16) 100%)',
-      }
-    : {
-        background:
-          'linear-gradient(to top, rgba(242, 238, 229, 0.46) 0%, rgba(242, 238, 229, 0) 16%), radial-gradient(ellipse 72% 68% at 50% 48%, rgba(244, 240, 232, 0.26) 0%, rgba(244, 240, 232, 0.08) 58%, rgba(42, 38, 32, 0.14) 100%)',
-      }
+  return {
+    background:
+      'radial-gradient(ellipse 72% 68% at 50% 48%, rgba(244, 240, 232, 0.24) 0%, rgba(244, 240, 232, 0.08) 58%, rgba(42, 38, 32, 0.10) 100%)',
+  }
 })
 
 watch(
@@ -308,7 +322,12 @@ defineExpose({
   z-index: 0;
   overflow: hidden;
   pointer-events: none;
-  background-color: var(--pc-bg-mid, #e2ddd2);
+  background: linear-gradient(
+    180deg,
+    var(--pc-bg-top, #f4efe6) 0%,
+    var(--pc-bg-mid, #ece4d6) 52%,
+    var(--pc-bg-bottom, #e2d8c6) 100%
+  );
   transform: translateZ(0);
 }
 

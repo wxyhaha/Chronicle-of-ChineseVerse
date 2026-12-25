@@ -668,7 +668,7 @@ onBeforeUnmount(() => {
   height: 100%;
   display: flex;
   flex-direction: column;
-  padding: clamp(1rem, 2.5vw, 1.75rem) clamp(1.25rem, 4.5vw, 4rem) clamp(7.8rem, 15vh, 8.8rem);
+  padding: clamp(0.7rem, 1.8vw, 1.15rem) clamp(1.25rem, 4.5vw, 4rem) clamp(4.8rem, 9vh, 5.5rem);
   color: var(--pc-text-primary, #1f1c18);
   text-shadow: var(--pc-text-halo, none);
   overflow: hidden;
@@ -680,8 +680,8 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  padding-bottom: 0.7rem;
-  border-bottom: 1px solid color-mix(in srgb, var(--pc-text-primary, #1f1c18) 14%, transparent);
+  padding-bottom: 0.35rem;
+  border-bottom: none;
   font-size: 0.78rem;
   letter-spacing: 0.12em;
   color: var(--pc-text-secondary, #4a453c);
